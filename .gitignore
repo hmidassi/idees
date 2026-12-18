@@ -1,0 +1,4 @@
+# gstack: generated per machine by .claude/skills/gstack/setup
+# (symlinks to /root/.gstack/render and absolute paths, so not portable)
+/.claude/skills/*
+!/.claude/skills/gstack/
