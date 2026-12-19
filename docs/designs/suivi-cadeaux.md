@@ -81,7 +81,7 @@ Choix de fournisseur IA : appeler l'API Anthropic **directement** plutôt que vi
 ### Modèle de domaine (étape A)
 
 - **Personne** : nom, tranche d'âge, budget habituel, notes libres.
-- **Occasion** : type (anniversaire, Noël, Saint-Valentin, personnalisée), date de référence, récurrence annuelle. C'est un modèle : elle ne porte ni cadeau ni suggestion.
+- **Occasion** : type (anniversaire, Noël, Saint-Valentin, personnalisée), date de référence, récurrence (`ANNUELLE` | `UNIQUE`, D17). Une Occasion `UNIQUE` (ex. pendaison de crémaillère) ne produit qu'une seule Cible, l'année de sa date de référence. C'est un modèle : elle ne porte ni cadeau ni suggestion.
 - **Occasion_Personne** (lien) : occasion + personne + budget optionnel pour cette personne à cette occasion (valeur récurrente par défaut).
 - **Cible** (occurrence annuelle pour une personne) : occasion + personne + année + date effective + budget optionnel (surcharge pour cette année). Elle est créée à la volée, avec une **contrainte d'unicité (occasion, personne, année)**. Tous les cadeaux et générations y sont rattachés, ce qui distingue « cette année » des « années précédentes ». C'est l'**unité de travail** de tout le système : budget, filtre du récap, suggestions et historique se calculent par Cible. **Budget de la Cible** = surcharge de la Cible, sinon budget d'Occasion_Personne, sinon budget habituel de la Personne. Il n'existe pas de budget total partagé dans l'étape A. (Décision D3 : l'ancienne entité « Édition » est fusionnée dans Cible.)
 - **Cadeau** : Cible, libellé, prix estimé/réel, statut (`IDÉE` → `À_ACHETER` → `PRÊT` → `OFFERT`, ou `ÉCARTÉ` depuis `IDÉE`), avec **retour d'un cran possible** (`OFFERT`→`PRÊT`, `PRÊT`→`À_ACHETER`, `À_ACHETER`→`IDÉE`, `ÉCARTÉ`→`IDÉE`) et suppression (D14), source (`MOI` | `IA`), date. Seuls les 30 cadeaux `ÉCARTÉ` les plus récents d'une personne sont envoyés à l'IA.
@@ -89,7 +89,7 @@ Choix de fournisseur IA : appeler l'API Anthropic **directement** plutôt que vi
 - **Historique d'une personne** : tous ses Cadeaux `OFFERT` sur **toute autre Cible** que la Cible courante, quelle que soit l'année et quelle que soit l'occasion. Un cadeau offert à l'anniversaire de mars figure donc dans l'historique utilisé pour le Noël de la même année.
 - **Engagés d'une personne** : ses Cadeaux `À_ACHETER` ou `PRÊT` sur toute autre Cible.
 - **Garde-fou anti-doublon** (indépendant de l'IA) : à la création ou au passage en `À_ACHETER` d'un cadeau, l'UI affiche l'historique et les engagés de la personne, et signale tout cadeau de ces deux listes dont le libellé normalisé (minuscules, sans accents ni mots vides) partage un mot significatif avec le nouveau. C'est un simple avertissement non bloquant, qui couvre aussi les cadeaux saisis à la main.
-- **Récap** (journal d'exécution) : année ISO + semaine (unique), statut (`EN_COURS` | `ENVOYÉ` | `RIEN_À_ENVOYER` | `ÉCHEC`), date d'envoi, erreurs. Il sert à l'idempotence du job.
+- **Récap** (journal d'exécution) : année ISO + semaine (unique), statut (`EN_COURS` | `ENVOYÉ` | `ÉCHEC`), nombre de lignes, date d'envoi, erreurs. Il sert à l'idempotence du job. (D16 : plus de statut `RIEN_À_ENVOYER`, une semaine vide envoie un mail court.)
 
 ### Le travail d'apprentissage IA (étape A)
 
@@ -101,23 +101,23 @@ Choix de fournisseur IA : appeler l'API Anthropic **directement** plutôt que vi
 
 ### Le mail récapitulatif
 
-Envoyé chaque dimanche (voir D8). Il liste les **Cibles** dont la date effective est comprise dans [aujourd'hui, aujourd'hui + 30 jours], **quelle que soit l'année** (en décembre, les Cibles de janvier de l'année suivante sont créées à la volée et incluses), à condition qu'elles n'aient **aucun cadeau au statut `À_ACHETER`, `PRÊT` ou `OFFERT`**. Pour Noël avec 5 personnes, chaque personne est donc une ligne indépendante : acheter pour l'une ne fait pas disparaître les autres. Chaque ligne indique la date et le nombre de jours restants, le budget de la Cible, l'historique de la personne, les 3 dernières idées `IDÉE` de la Cible (générées si la Cible n'en a aucune) et un lien vers l'appli. Si aucune Cible n'est concernée, **aucun mail** n'est envoyé.
+Envoyé chaque dimanche (voir D8). Il liste les **Cibles** dont la date effective est comprise dans [aujourd'hui, aujourd'hui + 30 jours], **quelle que soit l'année** (en décembre, les Cibles de janvier de l'année suivante sont créées à la volée et incluses), à condition qu'elles n'aient **aucun cadeau au statut `À_ACHETER`, `PRÊT` ou `OFFERT`**. Pour Noël avec 5 personnes, chaque personne est donc une ligne indépendante : acheter pour l'une ne fait pas disparaître les autres. Chaque ligne indique la date et le nombre de jours restants, le budget de la Cible, l'historique de la personne, les 3 dernières idées `IDÉE` de la Cible (générées si la Cible n'en a aucune) et un lien vers l'appli. Si aucune Cible n'est concernée, un **mail court est quand même envoyé** (D16) : « Rien à préparer dans les 30 prochains jours », suivi de la prochaine Cible connue et de sa date. Un dimanche sans mail signale donc toujours une panne (déclencheur arrêté, jeton expiré, SMTP).
 
-**Idempotence (D4).** Le Récap porte une **contrainte d'unicité (année ISO, semaine)**. Le job tente une insertion atomique (`INSERT … ON CONFLICT DO NOTHING`) ; s'il ne l'obtient pas, il lit le Récap existant. `ENVOYÉ` ou `RIEN_À_ENVOYER` → `200` sans rien faire. `EN_COURS` depuis moins de 20 minutes → `409`. Sinon (bail expiré ou `ÉCHEC`), il tente une **reprise atomique (D9)** : `UPDATE recap SET statut='EN_COURS', debut=now() WHERE id=? AND (statut='ÉCHEC' OR (statut='EN_COURS' AND debut < now() - interval '20 min'))`. Il ne continue que si une ligne a été modifiée. Une semaine sans Cible concernée passe en statut final `RIEN_À_ENVOYER`. Un doublon reste possible dans un seul cas, un crash entre l'acceptation SMTP et le commit ; il est toléré. Les suggestions ne sont générées que pour les Cibles sans idée `IDÉE`, ce qui rend toute relance quasi gratuite en tokens. Le Récap passe à `ENVOYÉ` seulement après l'acceptation du mail par le serveur SMTP.
+**Idempotence (D4).** Le Récap porte une **contrainte d'unicité (année ISO, semaine)**. Le job tente une insertion atomique (`INSERT … ON CONFLICT DO NOTHING`) ; s'il ne l'obtient pas, il lit le Récap existant. `ENVOYÉ` → `200` sans rien faire. `EN_COURS` depuis moins de 20 minutes → `409`. Sinon (bail expiré ou `ÉCHEC`), il tente une **reprise atomique (D9)** : `UPDATE recap SET statut='EN_COURS', debut=now() WHERE id=? AND (statut='ÉCHEC' OR (statut='EN_COURS' AND debut < now() - interval '20 min'))`. Il ne continue que si une ligne a été modifiée. Une semaine sans Cible concernée envoie le mail court puis passe en `ENVOYÉ` avec zéro ligne (D16). Un doublon reste possible dans un seul cas, un crash entre l'acceptation SMTP et le commit ; il est toléré. Les suggestions ne sont générées que pour les Cibles sans idée `IDÉE`, ce qui rend toute relance quasi gratuite en tokens. Le Récap passe à `ENVOYÉ` seulement après l'acceptation du mail par le serveur SMTP.
 
 **Déclenchement et bornes (D8, remplace D5).** Le cron est **quotidien** (Europe/Paris). Chaque exécution pré-génère les idées des Cibles de la fenêtre qui n'en ont pas encore. Elle s'arrête à une **échéance de 10 min**, vérifiée avant chaque appel IA. L'envoi a lieu le **dimanche**, ou au premier passage suivant si l'envoi a échoué. Une ligne sans idée affiche « suggestions indisponibles, [générer] ». Limites : 60 s par appel IA, délai de requête de 15 min pour le conteneur et le cron, bail `EN_COURS` de 20 min. Pas de réponse `202` suivie d'un traitement en arrière-plan, car en serverless le CPU peut être coupé après la réponse HTTP.
 
 **Échecs.**
 - Réponse IA invalide après un réessai, ou API IA indisponible pour une Cible : la ligne est quand même envoyée, avec la mention « suggestions indisponibles, [générer dans l'appli] ». L'erreur est journalisée dans le Récap. Une Cible en échec ne bloque pas les autres.
 - Échec SMTP : le Récap passe en `ÉCHEC` et le job répond `502`. Le passage quotidien suivant le reprend (D8, D9) sans régénérer, grâce aux idées déjà stockées.
-- Le mail mentionne en pied de page le nombre de Cibles dont la génération a échoué. Un échec n'est donc jamais silencieux, à part celui de l'envoi lui-même, qui reste visible dans le planificateur et les logs.
+- Le mail mentionne en pied de page le nombre de Cibles dont la génération a échoué. Un échec n'est donc jamais silencieux : comme un mail part chaque dimanche (D16), son absence signale l'arrêt du déclencheur ou l'échec de l'envoi.
 
 Wireframe: none (interface CRUD classique ; le contenu du mail est spécifié ci-dessus).
 
 ## Open Questions
 
 - ~~AWS ou GCP pour le premier déploiement ?~~ Tranché par D12 : **Scaleway d'abord** (Serverless Containers + PostgreSQL managé en TLS + trigger CRON).
-- Nombre de proches et d'occasions par an. Il conditionne la valeur du récap hebdo par rapport à un récap mensuel.
+- ~~Nombre de proches et d'occasions par an~~ Réponse utilisateur (2026-12-19) : une quinzaine de proches, anniversaire et Noël pour chacun, plus l'épouse (anniversaire de mariage, Saint-Valentin, autres), et parfois une pendaison de crémaillère. Hors Noël, environ 20 dates par an ; avec une fenêtre de 30 jours, environ 80 % des semaines ont au moins une Cible [estimé : (1 − 30/365)^20 ≈ 0,18 de semaines vides si les dates sont réparties]. Le récap hebdo est donc justifié.
 - Temps disponible par semaine pour le projet.
 - Coût fixe : une base PostgreSQL managée tourne en permanence, environ 10 à 20 €/mois [estimé, à vérifier chez l'hébergeur]. C'est le poste qui domine, devant les tokens. Option à étudier : une base serverless compatible PostgreSQL (ex. Scaleway Serverless SQL, non vérifiée).
 - Les remarques mineures R3-5 (taille du lot : 3 idées), R3-9 (règle de régénération) et R3-12 (fuseau Europe/Paris, désormais fixé par D8 ; règle du 29 février) restent ouvertes et sont à trancher pendant l'implémentation.
@@ -884,7 +884,26 @@ Actual answer: A) SDK direct (recommandé), réponse utilisateur D15 2026-12-19
 Accepted scope: SDK Java officiel d'Anthropic pour le premier adaptateur ; Spring AI possible plus tard derrière le même port ; un seul modèle à l'étape A.
 History: none
 
-Approval readiness: PASS — D1 (Reporter C), D2 (Un seul module), D3 (A, Arrangement réduit), D4 (R4, A), D5 (R5, remplacé par R8), D6 (R6, A), D7 (R7, A), D8 (R8, A), D9 (R9, A), D10 (R10, A), D11 (R11, A), D12 (R12, A), D13 (R13, A), D14 (R14, A), D15 (R15, A) ; toutes réponses utilisateur du 2026-12-19.
+### R16: Signal d'arrêt du déclencheur CRON
+Finding: Failure modes, critical gap : si le trigger CRON cesse de tourner, aucun mail n'arrive et rien ne distingue cette panne d'une semaine sans occasion (`RIEN_À_ENVOYER`).
+Plan baseline: aucun mail les semaines vides.
+Options: A) afficher le dernier passage du job dans l'appli ; B) toujours envoyer le mail dominical, même vide ; C) accepter le risque.
+Recommandation : B, car un mail attendu chaque dimanche transforme son absence en alarme, sans que l'utilisateur ait à consulter l'appli.
+State: approved
+Actual answer: B, réponse utilisateur D16 2026-12-19
+Accepted scope: mail court les semaines vides (« Rien à préparer dans les 30 prochains jours » + prochaine Cible connue) ; statut `RIEN_À_ENVOYER` supprimé, semaine vide = `ENVOYÉ` avec zéro ligne ; test : semaine vide → un mail court envoyé.
+History: modifie R4 (le statut final RIEN_À_ENVOYER de R4 est remplacé par ENVOYÉ à zéro ligne).
+
+### R17: Occasions ponctuelles
+Finding: réponse utilisateur sur le volume (pendaison de crémaillère occasionnelle) ; le modèle ne connaissait que la récurrence annuelle (:84), une crémaillère serait revenue chaque année dans le récap.
+Options: A) champ récurrence ANNUELLE | UNIQUE sur Occasion ; B) Cible manuelle sans Occasion ; C) hors étape A.
+Recommandation : A, une colonne et un test, sans casser la règle « toute Cible vient d'une Occasion ».
+State: approved
+Actual answer: A) Récurrence unique (recommandé), réponse utilisateur D17 2026-12-19
+Accepted scope: Occasion.recurrence ∈ {ANNUELLE, UNIQUE} ; une Occasion UNIQUE ne crée qu'une Cible, l'année de sa date de référence ; test : Occasion UNIQUE absente de la fenêtre l'année suivante.
+History: none
+
+Approval readiness: PASS — D1 (Reporter C), D2 (Un seul module), D3 (A, Arrangement réduit), D4 (R4, A), D5 (R5, remplacé par R8), D6 (R6, A), D7 (R7, A), D8 (R8, A), D9 (R9, A), D10 (R10, A), D11 (R11, A), D12 (R12, A), D13 (R13, A), D14 (R14, A), D15 (R15, A), D16 (R16, B), D17 (R17, A) ; toutes réponses utilisateur du 2026-12-19.
 
 ### Vérifications de réalité
 
@@ -941,7 +960,7 @@ Trigger CRON quotidien (Europe/Paris)
         ▼
   Dimanche (ou rattrapage lundi) ?
         ├─ non → fin (pas de mail)
-        └─ oui → gabarit HTML → SMTP → ENVOYÉ | RIEN_À_ENVOYER | ÉCHEC
+        └─ oui → gabarit HTML (ou mail court si vide, D16) → SMTP → ENVOYÉ | ÉCHEC
 ```
 
 Machine à états d'un Cadeau (D14) :
@@ -963,9 +982,10 @@ Fichiers qui méritent un diagramme en commentaire : le service du job récap (�
 | Envoi SMTP | serveur SMTP tiers refuse | Récap ÉCHEC, rattrapage lundi, test Mailpit | partiel (journal) |
 | Concurrence | deux déclenchements simultanés | D4 + D9, test de concurrence | n/a (un seul mail) |
 | Login | force brute | blocage 15 min après 5 échecs (D11), test | oui |
-| **Trigger CRON** | trigger mal configuré ou supprimé, jeton interne expiré : le job ne tourne plus du tout | **aucun test, aucun traitement** | **non : aucun mail, rien ne le signale** |
+| Trigger CRON | trigger mal configuré ou supprimé, jeton interne expiré : le job ne tourne plus du tout | mail envoyé chaque dimanche, même vide (D16) ; test semaine vide → mail court | oui : l'absence du mail dominical est le signal |
+| Occasion ponctuelle | crémaillère réapparaît l'année suivante | récurrence UNIQUE (D17), test | n/a (évité) |
 
-**Critical gap (1)** : l'arrêt complet du déclencheur est silencieux. L'absence de mail le dimanche ressemble à une semaine sans occasion (RIEN_À_ENVOYER). Piste non validée : afficher dans l'appli « dernier passage du job : date, statut », ou envoyer le mail même quand il n'y a rien à dire. Voir Unresolved decisions.
+Aucun critical gap restant : l'arrêt silencieux du déclencheur, signalé pendant la revue, est traité par D16.
 
 ### Worktree parallelization strategy
 
@@ -989,14 +1009,18 @@ Hypothèse d'effort : ratios par défaut (scaffolding ~100x, features ~30x, test
   - Surfaced by: R14 (D14)
   - Files: entité Cadeau, service de transitions
   - Verify: test par table des transitions autorisées et refusées
+- [ ] **T3b (P2, human: ~1h / CC: ~5min)** — domaine — Récurrence `ANNUELLE` | `UNIQUE` sur Occasion
+  - Surfaced by: R17 (D17)
+  - Files: entité Occasion, migration Flyway, création à la volée des Cibles
+  - Verify: test : Occasion UNIQUE ne crée aucune Cible l'année suivante
 - [ ] **T4 (P1, human: ~1j / CC: ~30min)** — IA — Adaptateur `SuggestionPort` via SDK Java officiel, contexte minimisé
   - Surfaced by: R15 (D15), R7 (D7)
   - Files: port applicatif, adaptateur infrastructure
   - Verify: test de contrat : aucun champ nom envoyé, exclusions OFFERT/ÉCARTÉ (30) présentes, JSON validé
 - [ ] **T5 (P1, human: ~1j / CC: ~30min)** — job — Job quotidien borné, idempotence par contrainte unique, reprise compare-and-set
-  - Surfaced by: R4 (D4), R8 (D8), R9 (D9)
+  - Surfaced by: R4 (D4), R8 (D8), R9 (D9), R16 (D16)
   - Files: service du job récap, migration Flyway (contrainte unique Récap)
-  - Verify: tests échéance (horloge injectable), double déclenchement → un mail, reprise concurrente → un mail
+  - Verify: tests échéance (horloge injectable), double déclenchement → un mail, reprise concurrente → un mail, semaine vide → mail court (D16)
 - [ ] **T6 (P3, human: ~1j / CC: ~30min)** — qualité — Banc d'évaluation à la demande avec juge LLM binaire
   - Surfaced by: R6 (D6), R13 (D13)
   - Files: module ou profil de test d'évaluation
@@ -1006,25 +1030,24 @@ _No new tasks from Performance review._
 
 ### Unresolved decisions
 
-Unresolved decisions that may bite you later :
-- **D16 (proposée, non posée)** — signal d'arrêt du déclencheur CRON (critical gap ci-dessus). Options envisagées : A) afficher le dernier passage du job dans l'appli ; B) toujours envoyer le mail dominical, même vide ; C) accepter le risque. Réponse manquante.
+Aucune.
 
 ### Completion summary
 
 - Step 0: Scope Challenge — scope reduced per recommendation
 - Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY` ci-dessus), 4 unverified premises
-- Architecture Review: 7 issues found (R4, R8 ex-R5, R9, R10, R11, R12, R15)
-- Code Quality Review: 1 issue found (R14)
+- Architecture Review: 8 issues found (R4, R8 ex-R5, R9, R10, R11, R12, R15, R16)
+- Code Quality Review: 2 issues found (R14, R17)
 - Test Review: diagram produced, 2 gaps identified (R6, R13)
 - Performance Review: 1 issue found (R7, minimisation des données / contexte)
 - NOT in scope: written
 - What already exists: written
 - TODOS.md updates: 0 items proposed to user (les reports sont déjà suivis dans Open Questions et Next Steps du plan ; pas de TODOS.md dans ce dépôt)
-- Failure modes: 1 critical gaps flagged
-- Unresolved decisions: 1 in this review
+- Failure modes: 0 critical gaps flagged (1 signalé puis résolu par D16)
+- Unresolved decisions: 0 in this review
 - Outside voice: codex, unavailable (non installé) ; repli sous-agent Claude natif terminé, 13 constats
 - Parallelization: 1 lanes, 0 parallel / 4 sequential
-- Lake Score: 12/12 = réponses ayant retenu l'option la plus complète / réponses notées en complétude
+- Lake Score: 14/14 = réponses ayant retenu l'option la plus complète / réponses notées en complétude
 
 ## GSTACK REVIEW REPORT
 
@@ -1032,12 +1055,11 @@ Unresolved decisions that may bite you later :
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
 | Outside Review | codex via `/plan-eng-review` (repli natif) | Independent 2nd opinion | 1 | unavailable (codex) ; natif : issues_found | 13 constats (sous-agent Claude) |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 11 issues, 1 critical gaps |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 2 | ISSUES OPEN (tous résolus par décision) | 13 issues, 0 critical gaps |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
 **OUTSIDE COVERAGE:** codex, phase plan-review, unavailable (CLI non installée) ; repli natif in-host terminé avec 13 constats, qui ne vaut pas couverture externe.
-**VERDICT:** aucune revue CLEAR — eng review required (11 constats résolus par décision, 1 critical gap ouvert).
+**VERDICT:** aucune revue CLEAR au sens strict (13 constats, tous tranchés D4–D17, 0 critical gap) — eng review required ; plan prêt à implémenter.
 
-**UNRESOLVED DECISIONS:**
-- D16 — signal d'arrêt du déclencheur CRON (critical gap, réponse manquante)
+NO UNRESOLVED DECISIONS
