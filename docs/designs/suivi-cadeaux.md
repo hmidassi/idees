@@ -1001,6 +1001,7 @@ Hypothèse d'effort : ratios par défaut (scaffolding ~100x, features ~30x, test
   - Surfaced by: R10 (D10) déployer tôt ; R12 (D12) Scaleway d'abord
   - Files: Dockerfile, docker-compose.yml, infra/ (module OpenTofu), .github/workflows/
   - Verify: `docker run` + PostgreSQL + Mailpit sans variable cloud ; mail ping reçu depuis Scaleway
+  - Avancement (2026-12-19) : code livré dans `suivi-cadeaux/` (squelette, Dockerfile, compose, `scripts/test-portabilite.sh`, module OpenTofu validé, CI). Reste à faire par le propriétaire : premier `tofu apply` sur Scaleway et réception du mail ping (procédure dans `suivi-cadeaux/README.md`).
 - [ ] **T2 (P1, human: ~4h / CC: ~15min)** — sécurité — Spring Session JDBC, blocage après 5 échecs, CSRF cookie
   - Surfaced by: R11 (D11)
   - Files: config de sécurité, migration Flyway des tables de session

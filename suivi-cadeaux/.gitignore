@@ -1,0 +1,7 @@
+target/
+frontend/node_modules/
+frontend/.angular/
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
