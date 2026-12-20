@@ -74,14 +74,15 @@ Approche C. Décisions :
 - Jeton à usage unique, valable 15 minutes.
 - **L'URL du lien provient d'une variable de configuration** (URL publique de l'application), jamais de la requête (en-têtes Host ou X-Forwarded-Host). Sinon, un attaquant pourrait demander un lien pour l'email d'un utilisateur en forgeant le Host, et recevoir le jeton quand la victime clique. Test : une demande avec un Host modifié produit un lien identique.
 - Le lien du mail ouvre une **page de confirmation** qui envoie le jeton par **POST**. Un GET seul ne connecte jamais, ce qui protège des scanners de liens des messageries qui consommeraient le jeton.
-- Demande de lien pour un email inconnu ou inactif : même réponse que pour un email connu (« si ce compte existe, un lien a été envoyé »), et aucun mail n'est envoyé.
-- Limite : 5 demandes de lien par email et par heure, et 20 par adresse IP et par heure. Cette limite remplace le « blocage après 5 échecs » de D11, devenu sans objet sans mot de passe. Les compteurs sont stockés en base (survie au scale-to-zero).
-- Conservés de D11 : Spring Session JDBC et CSRF par cookie pour Angular. Durée de session : **30 jours glissants**, pour que les utilisateurs non développeurs ne se reconnectent pas à chaque visite.
+- Demande de lien pour un email inconnu ou inactif : même réponse que pour un email connu (« si ce compte existe, un lien a été envoyé »), aucun mail n'est envoyé et aucun jeton n'est stocké.
+- Limite : 5 demandes de lien par email (normalisé) et par heure, **dès l'étape 2** (revue D3). Pas de limite par adresse IP (revue D2) : derrière le proxy Scaleway, l'IP est soit celle du proxy, soit falsifiable ; à la place, aucun jeton n'est stocké pour un email inconnu ou inactif. Cette limite remplace le « blocage après 5 échecs » de D11, devenu sans objet sans mot de passe. Les compteurs sont dans la table `compteur` (revue D1), en base (survie au scale-to-zero).
+- Jetons : `JdbcOneTimeTokenService` de Spring Security, dans une version corrigée de la CVE-2026-22751 (revue C1), durée fixée explicitement à 15 min (C2).
+- Conservés de D11 : Spring Session JDBC et CSRF par cookie pour Angular. Durée de session : **30 jours glissants**, pour que les utilisateurs non développeurs ne se reconnectent pas à chaque visite ; `Max-Age` du cookie à 30 jours (revue C3).
 - Les mails de connexion passent par le SMTP déjà prévu pour le récap.
 
 ### M4 — Gestion des comptes (sans écran d'administration)
 Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les comptes passent donc par lui.
-- **Compte opérateur, créé au démarrage** (étape 2) : la variable de configuration `OPERATEUR_EMAIL` désigne le propriétaire. Au démarrage, si aucun Utilisateur n'a cet email, l'application crée l'Utilisateur (opérateur = vrai) et son Identité `EMAIL`. Le propriétaire se connecte ensuite par lien magique. Aucune commande n'est nécessaire avant le 7 février.
+- **Compte opérateur, créé au démarrage** (étape 2) : la variable de configuration `OPERATEUR_EMAIL` désigne le propriétaire. Au démarrage, dans une transaction (revue D5) : si un Utilisateur a cet email, il devient opérateur et tous les autres perdent l'indicateur ; si la base n'a aucun Utilisateur, l'application crée l'opérateur et son Identité `EMAIL` ; si l'email est introuvable alors qu'un opérateur existe, le démarrage est refusé avec un message clair. Le propriétaire se connecte ensuite par lien magique. Aucune commande n'est nécessaire avant le 7 février.
 - **Endpoints d'administration** (étape 5) sous `/internal/admin/comptes`, protégés par un **jeton d'administration distinct** du jeton du cron (variable d'environnement, comparaison en temps constant), appelés par l'opérateur avec `curl` et documentés dans le dépôt :
   - **créer** un compte (Utilisateur + Identité `EMAIL`) ; l'invité se connecte ensuite lui-même par lien magique ;
   - **désactiver** un compte : `actif = false`, **suppression de ses sessions** Spring Session (par l'index du nom de principal) et de ses jetons en attente. En complément, chaque requête authentifiée vérifie `actif` et invalide la session sinon ;
@@ -91,15 +92,15 @@ Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les 
 ### M5 — Récap par utilisateur (modifie D4, D8, D9, D16)
 - Unicité du Récap : **(utilisateur, année ISO, semaine)**. D4 et D9 (insertion atomique, reprise par compare-and-set) s'appliquent par utilisateur.
 - Le job quotidien parcourt tous les utilisateurs actifs. L'échéance de 10 min (D8) est **partagée** : la pré-génération traite les Cibles par date effective croissante, **tous utilisateurs confondus**, pour que la plus urgente passe d'abord, quel que soit son propriétaire.
-- Le dimanche, chaque utilisateur reçoit son mail à son adresse. D16 (mail court si rien à préparer) s'applique à chacun. Un échec SMTP pour un utilisateur ne bloque pas les autres.
+- Le dimanche, chaque utilisateur reçoit son mail à son adresse. D16 (mail court si rien à préparer) s'applique à chacun. Un échec SMTP pour un utilisateur ne bloque pas les autres. Délai d'expiration SMTP de 30 s par mail (revue C5), pour tenir dans les 15 min de la requête.
 - **Réponse du job** : `502` si au moins un Récap est en `ÉCHEC` à la fin de l'exécution, sinon `200`. Un Récap déjà `EN_COURS` dans une autre exécution est ignoré, sans faire échouer le job.
 - **Visibilité pour l'opérateur** : l'absence d'un mail chez un invité n'alerte personne, car l'invité ne sait pas l'interpréter. Le mail de l'utilisateur **opérateur** (M1), et lui seul, contient donc en pied de page l'état des Récaps des autres utilisateurs pour la semaine : « N envoyés, M en échec, K en cours ». Pour que ce pied de page soit à jour, **le mail de l'opérateur est envoyé en dernier** dans l'exécution du dimanche, après les envois des autres utilisateurs. Si c'est l'envoi de l'opérateur qui échoue, l'absence de son propre mail reste le signal (D16).
 
 ### M6 — Bornes de coût IA par utilisateur
 - **Génération automatique (job)** : le job ne génère automatiquement que pour une Cible qui n'a **jamais** eu de Génération. Écarter toutes les idées d'une Cible ne déclenche donc pas de nouvelle génération automatique : la ligne du récap affiche « suggestions indisponibles, [générer] ». Plafond supplémentaire : 10 générations automatiques par utilisateur et par jour. Au-delà, les Cibles restantes attendent le passage suivant.
 - **Génération à la demande** : au plus **10 par utilisateur et par jour** [valeur de départ, à ajuster]. Chaque demande compte pour une génération, qu'elle réussisse ou échoue ; le réessai automatique après une réponse invalide fait partie de la même demande. Le lien « [générer] » du mail ouvre l'appli et passe par le même bouton, donc par le même quota.
-- **Compteurs** en base (table quota : utilisateur, jour, compteurs automatique et à la demande), journée calculée en Europe/Paris, remise à zéro à minuit.
-- **Quota atteint** : le bouton « Générer » est désactivé avec le message « Limite de 10 générations atteinte aujourd'hui, réessaie demain ».
+- **Compteurs** en base, dans la table `compteur` partagée avec M3 (revue D1 : clé, fenêtre, valeur ; incrément atomique `INSERT … ON CONFLICT DO UPDATE … WHERE valeur < limite RETURNING`), journée calculée en Europe/Paris. L'endpoint de génération répond **429** quand la limite est atteinte (revue C4).
+- **Quota atteint** : le bouton « Générer » est désactivé avec le message « Limite de {n} générations atteinte aujourd'hui, réessaie demain », {n} venant du réglage.
 - Le journal des tokens (Génération) est agrégé par utilisateur, pour connaître le coût de chacun.
 
 ### M7 — Information des utilisateurs
@@ -130,13 +131,14 @@ Une « personne commune » n'existe pas : chaque utilisateur a sa propre fiche. 
 4. Les bornes de M6 sont actives.
 5. Les endpoints de création, désactivation et suppression de M4 sont testés.
 6. La médiane de démarrage à froid de M8 est sous 5 s, ou son traitement est décidé.
+7. SPF, DKIM et DMARC sont configurés pour le domaine d'envoi, et un lien magique a été reçu hors spam chez le fournisseur de mail de chaque invité (revue D4).
 
 ### M12 — Laboratoire OIDC (après le 7 février)
 Étape d'apprentissage séparée : Keycloak en `docker compose` local, `oauth2Login()` ajouté à côté du lien magique, rattachement par email vérifié (M1). Le déploiement de Keycloak en production n'est pas décidé ; il le sera dans la conception de cette étape, en tenant compte de son coût d'instance chaude.
 
 ## Open Questions
 
-- Implémentation JDBC de `OneTimeTokenService` fournie par Spring Security : à vérifier dans la version utilisée.
+- ~~Implémentation JDBC de `OneTimeTokenService` fournie par Spring Security~~ Résolu par la revue (C1) : `JdbcOneTimeTokenService` existe ; version corrigée de la CVE-2026-22751 exigée.
 - Comportement par défaut de la page de confirmation du lien magique (POST exigé ou non) : à vérifier ; M3 l'exige dans tous les cas.
 - Prix mensuel d'une instance Scaleway avec `min-scale = 1` à la taille mémoire choisie : non relevé (page de tarifs non lisible lors de la recherche).
 - Rétention des sauvegardes automatiques de la base managée Scaleway : non vérifiée.
@@ -161,14 +163,14 @@ L'ordre de D10 est conservé. Seul ce qui est coûteux à changer après coup (s
 | Étape | Contenu | Temps du propriétaire [estimé] |
 |---|---|---|
 | 1 | Squelette déployé (inchangé) + mesure du démarrage à froid (M8) | 7 h (compte Scaleway, OpenTofu, cron, premiers déploiements) |
-| 2 | Domaine et CRUD avec Utilisateur, Identité, `utilisateur_id` et clés composites dès la première migration Flyway (M1, M2) ; lien magique avec jetons en base, page de confirmation POST et URL configurée (M3) à la place du login par mot de passe ; compte opérateur créé au démarrage (M4) | 8 h, dont environ 1 h due au multi-utilisateur |
+| 2 | Domaine et CRUD avec Utilisateur, Identité, `utilisateur_id` et clés composites dès la première migration Flyway (M1, M2) ; lien magique avec jetons en base, page de confirmation POST, URL configurée et limite de 5 demandes par email et par heure (M3, revue D3) à la place du login par mot de passe ; compte opérateur créé au démarrage (M4) | 8 h, dont environ 1 h due au multi-utilisateur |
 | 3 | `SuggestionPort` (inchangé) | 5 h |
 | 4 | Job récap par utilisateur (M5), règle « jamais de génération automatique deux fois pour une Cible » (M6) | 6 h |
 | | **Total avant le 7 février** | **≈ 26 h**, pour un budget de 21 à 28 h (7 semaines × 3 à 4 h) |
 
 Ces estimations couvrent la conception, la revue et les essais du propriétaire, pas l'écriture du code (faite par Claude Code). Elles sont des ordres de grandeur, sans mesure. Le budget est juste : **si l'étape 2 dépasse 10 h**, le garde-fou anti-doublon et le banc d'évaluation, déjà reportables (D10), sortent du périmètre, et l'échéance du 7 février est réexaminée plutôt que de supprimer M2.
 
-**Après le 7 février, avant invitation (étape 5)** : test d'étanchéité complet (M2), limites de demandes de lien (M3), bornes et quota IA (M6), page confidentialité (M7), endpoints d'administration des comptes (M4), test de restauration (M9) ; vérification de M11.
+**Après le 7 février, avant invitation (étape 5)** : test d'étanchéité complet (M2), bornes et quota IA (M6), page confidentialité (M7), endpoints d'administration des comptes (M4), test de restauration (M9) ; vérification de M11.
 
 **Ensuite** : laboratoire OIDC (M12), puis conception du partage (M10).
 
@@ -481,3 +483,295 @@ issues verified: 3 of 3
 
 Verification is deterministic: a fix counts when its `applied_text` is in the current design and absent from the round-3 snapshot. It confirms applied edits, never a review verdict; no reviewer was launched past the cap.
 <!-- gstack:office-hours:concerns:end -->
+
+## Revue d'ingénierie (/plan-eng-review, 2026-12-20)
+
+Cible de la revue : diff de la branche `claude/sweet-pascal-5anr25` (option A du sélecteur), c'est-à-dire ce document d'amendement (M1–M12). Aucun code n'existe encore ; les références `:N` renvoient aux lignes de ce fichier avant l'ajout de cette section.
+
+### Enregistrement du périmètre
+
+feature answers: aucune coupe proposée ; structure: D1 = Smaller arrangement (réponse utilisateur, 2026-12-20) ; accepted scope: M1–M12 tels qu'écrits, avec une seule table `compteur` (clé, fenêtre, valeur) et un seul incrément atomique (`INSERT … ON CONFLICT DO UPDATE SET valeur = valeur + 1 WHERE valeur < limite RETURNING`) pour les limites de M3 et le quota de M6, au lieu de deux tables ; pending remedies: R1, R2, R3, R4, R5.
+Scope Challenge : scope accepted as-is (arrangement réduit sans réduction de périmètre).
+
+### Corrections factuelles et preuves requises (sans question : elles servent des contrats déjà approuvés)
+
+- C1 (M3 :73-74, « usage unique ») : Spring Security fournit `JdbcOneTimeTokenService` (question ouverte :139 résolue). La CVE-2026-22751 décrit une course dans ce service qui permet à un jeton d'ouvrir plusieurs sessions. Preuve requise : version de Spring Security corrigée, et test de deux POST simultanés du même jeton (une seule session créée).
+- C2 (M3 :74, « valable 15 minutes ») : la durée par défaut d'un jeton est 5 min selon certaines sources (sources contradictoires). Preuve requise : durée fixée explicitement à 15 min (`GenerateOneTimeTokenRequestResolver`, Spring Security 6.5+) et test d'expiration à 15 min.
+- C3 (M3 :79, « 30 jours glissants », R3-14) : le cookie de session est un cookie de navigateur par défaut. Preuve requise : `maxInactiveInterval` et `Max-Age` du cookie à 30 jours, test de présence du `Max-Age`.
+- C4 (M6 :100-102, R3-8) : le quota doit tenir côté serveur. Avec D1, l'endpoint de génération passe par l'incrément atomique et répond 429 au-delà de la limite ; le message affiche la limite configurée (R3-7).
+- C5 (M5 :93-96, D8, R3-21) : le délai de requête de 15 min doit couvrir pré-génération (≤ 11 min) et envois. Preuve requise : délai SMTP fixé (30 s par mail) et test de dépassement.
+
+## Decision ledger (revue du 2026-12-20)
+
+### R1: Source de l'adresse IP pour la limite de 20 demandes par IP et par heure
+Finding: 1, CRITICAL, confiance 6/10, :78 « 20 par adresse IP et par heure », revue Architecture (rejoint R3-13).
+Plan baseline: proposition d'origine : 20 demandes par IP et par heure, source d'IP non précisée.
+Runtime evidence: inconnu (pas de code). La documentation Scaleway Serverless Containers recommande `X-Forwarded-For` ; la documentation Functions dit que cet en-tête peut être falsifié par le client. Derrière le proxy, l'adresse distante est celle du proxy.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R1 limite par IP | 20/IP/h, source non fixée | supprimée ; aucun jeton stocké ni mail envoyé pour un email inconnu ou inactif ; seule reste la limite par email | conservée, IP = dernière entrée de `X-Forwarded-For` ajoutée par Scaleway, vérifiée par une sonde à l'étape 1, test avec en-tête forgé |
+| R2 date de la limite par email | en attente | en attente | en attente |
+Question D2:
+D2 — Limite par IP derrière le proxy Scaleway (M3 :78). ELI10 : derrière le proxy Scaleway, l'application voit soit l'IP du proxy (alors les 4 utilisateurs partagent un seul compteur de 20/h, et un inconnu peut bloquer tout le monde), soit une IP lue dans un en-tête que le client peut falsifier (alors la limite ne sert à rien). La limite par IP sert surtout à empêcher qu'on remplisse la table des jetons avec des emails inventés. Si on ne stocke aucun jeton pour un email inconnu, ce risque disparaît, et la limite par email suffit pour 4 comptes créés à la main. Recommendation: A because elle supprime un réglage fragile et son risque de blocage général, sans perte de protection pour quatre comptes fermés.
+Header: IP limit
+Options:
+A) Supprimer la limite IP (recommended)
+Supprimer la limite par IP ; ne stocker aucun jeton et n'envoyer aucun mail pour un email inconnu ou inactif (réponse identique) ; garder 5 demandes par email et par heure. Test : 100 demandes pour des emails inventés laissent la table des jetons vide. Effort CC ~5 min, maintenance réduite.
+B) Garder, IP de Scaleway
+Garder 20/IP/h en lisant la dernière entrée de `X-Forwarded-For` ajoutée par Scaleway, à vérifier par une sonde à l'étape 1 ; test avec un en-tête forgé. Effort CC ~10 min plus une sonde manuelle ; casse si Scaleway change son proxy.
+
+State: approved
+Actual answer: A) Supprimer la limite IP (réponse utilisateur à D2, 2026-12-20)
+Accepted scope: suppression de la limite de 20 demandes par IP et par heure ; aucun jeton stocké et aucun mail envoyé pour un email inconnu ou inactif, avec une réponse identique à celle d'un email connu ; la limite de 5 demandes par email et par heure reste ; test : 100 demandes pour des emails inventés laissent la table des jetons vide.
+History: none
+
+### R2: Date d'entrée de la limite de demandes de lien par email
+Finding: 2, CRITICAL, confiance 7/10, :171 « limites de demandes de lien (M3) » placées à l'étape 5, alors que l'appli est publique dès le 7 février, revue Architecture (rejoint R3-10).
+Plan baseline: proposition d'origine : limites à l'étape 5, risque ni accepté ni traité.
+Runtime evidence: inconnu (pas de code).
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R2 limite par email | étape 5 | étape 2, avant le 7 février (5/email/h, table `compteur` de D1) | étape 5, risque accepté par écrit dans ce document |
+| R1 limite par IP | en attente | inchangé (réponse R1) | inchangé (réponse R1) |
+Question D3:
+D3 — Limite par email avant le 7 février (M3 :78, :171). ELI10 : dès le 7 février, l'appli est en ligne. Sans limite, n'importe qui peut demander des liens magiques pour ton adresse en boucle. Chaque demande envoie un mail : ta boîte est inondée, et le quota du fournisseur SMTP peut s'épuiser, ce qui bloque aussi le récap du dimanche. Avec D1, la limite est une ligne d'appel au compteur déjà prévu. Recommendation: A because le coût est d'environ 15 min et la panne évitée touche le récap, cœur de l'appli.
+Header: Link limit
+Options:
+A) Étape 2 (recommended)
+La limite de 5 demandes par email et par heure entre à l'étape 2, avec la table `compteur`. Test : la 6e demande dans l'heure n'envoie pas de mail. Effort humain ~15 min, CC ~5 min.
+B) Étape 5, risque accepté
+Garder la limite à l'étape 5 et écrire dans ce document que le risque d'inondation de mails et d'épuisement du quota SMTP est accepté jusque-là. Aucun effort maintenant.
+
+State: approved
+Actual answer: A) Étape 2 (réponse utilisateur à D3, 2026-12-20)
+Accepted scope: la limite de 5 demandes de lien par email et par heure entre à l'étape 2 (avant le 7 février), sur la table `compteur` de D1 ; test : la 6e demande dans l'heure n'envoie pas de mail. La limite par IP reste supprimée (R1).
+History: none
+
+### R3: Délivrabilité des mails de connexion
+Finding: 3, INFORMATIONAL, confiance 6/10, :80 « Les mails de connexion passent par le SMTP déjà prévu pour le récap » et :126-132 (M11 sans condition de délivrabilité), revue Architecture.
+Plan baseline: proposition d'origine : aucune exigence de délivrabilité.
+Runtime evidence: inconnu.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R3 délivrabilité | aucune | M11 point 7 : SPF, DKIM et DMARC du domaine d'envoi configurés ; un lien magique reçu hors spam chez le fournisseur de mail de chaque invité | inchangé |
+Question D4:
+D4 — Délivrabilité des liens magiques (M3 :80, M11). ELI10 : avant, seul toi recevais des mails de l'appli. Désormais, la connexion elle-même passe par un mail. Si ce mail tombe dans les spams de ta belle-sœur, elle ne peut pas se connecter, et elle ne saura pas pourquoi. Recommendation: A because l'objectif d'adoption (2 invités sur 3 connectés sans aide) dépend directement de ce mail.
+Header: Deliverability
+Options:
+A) Condition M11 (recommended)
+Ajouter à M11 : SPF, DKIM et DMARC configurés pour le domaine d'envoi, et un lien magique reçu hors spam chez le fournisseur de chaque invité, avant la première invitation. Effort humain ~1 h (DNS), sans code.
+B) Ne rien ajouter
+Laisser M11 tel quel ; traiter un problème de spam s'il arrive. Aucun effort ; risque d'échec d'adoption silencieux.
+
+State: approved
+Actual answer: A) Condition M11 (réponse utilisateur à D4, 2026-12-20)
+Accepted scope: M11 reçoit un point 7 : SPF, DKIM et DMARC configurés pour le domaine d'envoi, et un lien magique reçu hors spam chez le fournisseur de mail de chaque invité, avant la première invitation. Sans code.
+History: none
+
+### R4: Compte opérateur au démarrage quand `OPERATEUR_EMAIL` change
+Finding: 4, INFORMATIONAL, confiance 8/10, :84 « si aucun Utilisateur n'a cet email, l'application crée l'Utilisateur (opérateur = vrai) » et :55 index unique partiel sur opérateur, revue Architecture (rejoint R3-5).
+Plan baseline: proposition d'origine : création seulement si l'email est absent.
+Runtime evidence: inconnu (pas de code). Une seconde création avec opérateur = vrai viole l'index unique partiel : le démarrage échoue.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R4 démarrage opérateur | création si email absent | email existant → opérateur = vrai, les autres à faux (une transaction) ; aucun utilisateur → création ; email absent alors qu'un opérateur existe → démarrage refusé avec message clair | toute différence avec l'opérateur actuel → démarrage refusé, correction manuelle en SQL |
+Question D5:
+D5 — Opérateur au démarrage (M4 :84). ELI10 : si tu changes un jour la variable `OPERATEUR_EMAIL`, l'appli essaie de créer un second opérateur, la base refuse, et l'appli ne démarre plus. Recommendation: A because elle traite les trois cas sans SQL manuel et refuse seulement le cas ambigu (une faute de frappe qui créerait un compte inconnu).
+Header: Operator boot
+Options:
+A) Rapprocher (recommended)
+Email trouvé : il devient opérateur et les autres perdent l'indicateur, dans une transaction. Base vide : création. Email introuvable alors qu'un opérateur existe : démarrage refusé avec un message clair. Trois tests. Effort CC ~5 min.
+B) Refuser tout écart
+Toute différence entre la variable et l'opérateur en base refuse le démarrage ; correction en SQL. Effort CC ~3 min ; une opération manuelle à chaque changement.
+
+State: approved
+Actual answer: A) Rapprocher (réponse utilisateur à D5, 2026-12-20)
+Accepted scope: au démarrage, dans une transaction : Utilisateur trouvé pour `OPERATEUR_EMAIL` → opérateur = vrai et tous les autres à faux ; aucun Utilisateur en base → création de l'opérateur et de son Identité `EMAIL` ; email introuvable alors qu'un opérateur existe → démarrage refusé avec un message clair. Trois tests, un par cas.
+History: none
+
+### R5: Mise à jour du plan de tests du dépôt
+Finding: 5, INFORMATIONAL, confiance 9/10, `docs/designs/suivi-cadeaux-plan-de-tests.md:14` « `/login` — authentification de l'utilisateur unique » et :48 « 6e tentative de login refusée pendant 15 min », revue Tests (rejoint R3-18).
+Plan baseline: proposition d'origine : aucune mise à jour prévue.
+Runtime evidence: le plan de tests du dépôt décrit encore le login par mot de passe.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R5 plan de tests | obsolète (mot de passe, utilisateur unique) | mis à jour sur cette branche : retrait du test de blocage après 5 échecs ; ajout étanchéité M2, lien magique M3, comptes M4, récap par utilisateur M5, quota M6 | mis à jour pendant l'étape 2 |
+Question D6:
+D6 — Plan de tests du dépôt (`suivi-cadeaux-plan-de-tests.md`). ELI10 : le plan de tests teste encore un mot de passe qui n'existera plus. Claude Code s'en servira pour écrire les tests de l'étape 2 : s'il reste faux, il écrira de mauvais tests. Recommendation: A because il sert d'entrée à l'étape 2, et la mise à jour reprend ce que cette revue vient d'établir.
+Header: Test plan
+Options:
+A) Mettre à jour ici (recommended)
+Réécrire les sections concernées du plan de tests sur cette branche, à partir de la revue. Effort humain ~15 min de relecture, CC ~5 min.
+B) Pendant l'étape 2
+Laisser le fichier tel quel et le mettre à jour au début de l'étape 2. Aucun effort maintenant ; risque d'oubli.
+
+State: approved
+Actual answer: A) Mettre à jour ici (réponse utilisateur à D6, 2026-12-20)
+Accepted scope: réécriture sur cette branche des sections concernées de `docs/designs/suivi-cadeaux-plan-de-tests.md` : retrait du test de blocage après 5 échecs et de `/login` par mot de passe ; ajout des cas d'étanchéité M2, lien magique M3 (C1–C3, R1, R2), comptes M4 (R4), récap par utilisateur M5 (C5), quota M6 (C4).
+History: none
+
+### R6: TODO règle de changement d'email
+Finding: 6, INFORMATIONAL, confiance 6/10, :55-56 « email (unique, normalisé en minuscules) » et sujet de l'Identité `EMAIL` = email ; :87 « suppression de ses sessions Spring Session (par l'index du nom de principal) », revue Qualité (signal n° 8, liste synchronisée à la main ; rejoint R3-19).
+Plan baseline: aucune règle de changement d'email.
+Runtime evidence: inconnu (pas de code).
+Question D7: TODO règle de changement d'email (voir TODOS.md). Options : A) Ajouter au TODOS (recommended) ; B) Ignorer ; C) Faire maintenant.
+State: approved
+Actual answer: A) Ajouter au TODOS (réponse utilisateur à D7, 2026-12-20)
+Accepted scope: entrée P3 dans `TODOS.md`, dépend de M12. Aucun changement de M1 maintenant.
+History: none
+
+Approval readiness: PASS — D1 (structure), R1/D2, R2/D3, R3/D4, R4/D5, R5/D6, R6/D7, chacune avec sa réponse utilisateur du 2026-12-20. C1–C5 sont des preuves de contrats déjà approuvés (M3, M5, M6), sans nouvelle approbation.
+
+### Section 1 — Architecture
+- [CRITICAL] (confidence: 6/10) :78 — limite par IP inopérante derrière le proxy Scaleway (IP du proxy partagée, ou en-tête falsifiable). Disposition : approuvée, D2 (supprimée, aucun jeton pour un email inconnu).
+- [CRITICAL] (confidence: 7/10) :171 — limites de lien reportées à l'étape 5 alors que l'appli est publique le 7 février ; inondation de mails et quota SMTP. Disposition : approuvée, D3 (étape 2).
+- [CRITICAL] (confidence: 7/10) :73 — CVE-2026-22751, course dans `JdbcOneTimeTokenService` (un jeton, plusieurs sessions). Disposition : preuve requise C1 (version corrigée + test concurrent).
+- [INFORMATIONAL] (confidence: 6/10) :80, :126-132 — délivrabilité des liens magiques absente de M11. Disposition : approuvée, D4 (M11 point 7).
+- [INFORMATIONAL] (confidence: 8/10) :84 — changement de `OPERATEUR_EMAIL` bloque le démarrage. Disposition : approuvée, D5.
+- [INFORMATIONAL] (confidence: 7/10) :93-96 — temps du dimanche sans délai SMTP. Disposition : preuve requise C5.
+- Deux formes : (1) lien magique sur Spring Security OTT avec identité indépendante du fournisseur (retenue) ; (2) OIDC dès le MVP (approche B, déjà écartée pour l'effort et l'instance chaude). La forme 1 cache plus derrière une interface plus petite (un `UserDetailsService` et un `OneTimeTokenService`) ; la forme 2 ajoute un tiers et un déploiement. Signaux : n° 6 (deux façons de compter) corrigé par D1 ; n° 8 (email recopié) noté en TODO (D7).
+
+### Section 2 — Qualité
+- [INFORMATIONAL] (confidence: 8/10) :78, :101 — deux mécanismes de comptage identiques. Disposition : approuvée, D1 (table `compteur` unique).
+- [INFORMATIONAL] (confidence: 6/10) :55-56, :87 — email recopié à trois endroits. Disposition : TODO, D7.
+- [INFORMATIONAL] (confidence: 7/10) :100-102 — quota décrit côté interface seulement, valeur 10 en dur. Disposition : preuve requise C4.
+
+### Section 3 — Tests
+
+```
+CODE PATHS (proposés, aucun code)                     USER FLOWS
+[+] Auth lien magique (M3)                            [+] Invité se connecte
+  ├── [GAP] demande email connu → mail                  ├── [GAP] [→E2E] (browser) mail → page de confirmation → POST → session
+  ├── [GAP] email inconnu/inactif → rien stocké         ├── [GAP] GET seul ne connecte pas (scanner de liens)
+  ├── [GAP] 6e demande/heure → pas de mail              └── [GAP] retour après 29 jours : toujours connecté
+  ├── [GAP] jeton consommé 2× en parallèle → 1 session [+] Opérateur gère les comptes
+  ├── [GAP] jeton > 15 min → refus                      ├── [GAP] [→E2E] (headless) curl créer / désactiver / supprimer
+  └── [GAP] Host forgé → URL configurée                 └── [GAP] jeton admin absent/faux → 401
+[+] Étanchéité (M2)                                   [+] Récap du dimanche
+  ├── [GAP] route avec id d'autrui → 404                ├── [GAP] chaque utilisateur reçoit le sien
+  ├── [GAP] liste filtrée                               ├── [GAP] échec SMTP d'un seul → 502, autres envoyés
+  ├── [GAP] corps citant l'id d'autrui → 404            └── [GAP] pied de page opérateur, envoyé en dernier
+  ├── [GAP] clé composite refusée en base
+  └── [GAP] route non testée → échec du test
+[+] Compteur (D1) / quota IA (M6)
+  ├── [GAP] incréments concurrents bornés
+  ├── [GAP] 11e génération → 429
+  └── [GAP] pas de 2e génération auto pour une Cible
+[+] Opérateur au démarrage (D5): [GAP] ×3 cas
+
+COVERAGE: 0/27 chemins testés (aucun code) | GAPS: 27 (2 E2E), tous inscrits au plan de tests
+```
+
+Plan de tests mis à jour (D6) : `docs/designs/suivi-cadeaux-plan-de-tests.md`. Test retiré : blocage après 5 échecs (D11).
+Dispositions : toutes les lacunes sont inscrites au plan de tests (D6 approuvée).
+
+### Section 4 — Performance
+No issues found. Échelle : 4 utilisateurs, environ 60 Cibles dans la fenêtre de Noël [estimé : 4 × 15 proches], au plus 10 générations automatiques par utilisateur et par jour, échéance partagée de 10 min (M5). Aucune requête en boucle non bornée identifiée.
+
+### Outside voice
+Outside voice unavailable: Codex non installé ; le repli natif (sous-agent Plan) n'a pas été lancé, car cette session ne lance pas de sous-agent sans demande explicite de l'utilisateur. Fix: installer Codex, ou demander explicitement le sous-agent. (OUTSIDE_VOICE_UNAVAILABLE)
+
+### NOT in scope
+- Partage entre utilisateurs (M10) : hors MVP par décision de l'office-hours.
+- OIDC (M12) : laboratoire après le 7 février.
+- Remarques mineures R3-4, R3-6, R3-9, R3-11, R3-12, R3-15, R3-16, R3-17, R3-20, R3-22 : non traitées par cette revue (voir décisions non résolues).
+
+### What already exists
+- Spring Security `oneTimeTokenLogin()` et `JdbcOneTimeTokenService` : réutilisés (C1, C2), pas de service maison.
+- Spring Session JDBC et CSRF par cookie (D11) : conservés.
+- Idempotence du Récap (D4, D9) : réutilisée par utilisateur (M5).
+
+### Failure modes
+| Chemin | Panne réaliste | Test | Visible ? |
+|---|---|---|---|
+| Lien magique | mail en spam | M11 point 7 (manuel) | non pour l'invité ; condition avant invitation |
+| Lien magique | jeton rejoué en parallèle | C1 | oui (refus) |
+| Demande de lien | inondation vers une adresse | D3 | oui (pas de mail au-delà de 5) |
+| Récap | SMTP lent, requête > 15 min | C5 | oui (502, pied de page opérateur) |
+| Démarrage | `OPERATEUR_EMAIL` modifié | D5 | oui (message clair) |
+| Suppression de compte | table oubliée dans l'ordre | plan de tests M4 | oui (erreur de transaction) |
+Critical gaps: 0 (chaque panne a un test prévu ou une condition M11).
+
+### Worktree parallelization strategy
+Sequential implementation, no parallelization opportunity (un seul module applicatif, aucun code encore).
+
+### Reality rows
+REALITY: premise-table pass faits externes cités avec source (CVE-2026-22751 via osv.dev, en-têtes Scaleway), unverified=0 docs/designs/suivi-cadeaux-multi-utilisateur.md:73
+REALITY: already-done pass origin/main ne contient pas l'amendement (dernier commit docs : 1b36509) 1b36509
+REALITY: surface-check finding `GenerateOneTimeTokenRequestResolver` (Spring Security 6.5+) et durée par défaut des jetons non vérifiés dans la Javadoc (C2) docs/designs/suivi-cadeaux-multi-utilisateur.md:74
+REALITY: binding-decisions pass D1–D17 conservées ; seule la partie mot de passe de D11 est remplacée, explicitement docs/designs/suivi-cadeaux-multi-utilisateur.md:72
+REALITY: numbers finding total ≈ 26 h [estimé] pour 21–28 h de budget, aucune mesure ; garde-fou à 10 h pour l'étape 2 docs/designs/suivi-cadeaux-multi-utilisateur.md:167
+REALITY: deferred-asks pass aucune issue liée docs/designs/suivi-cadeaux-multi-utilisateur.md:9
+REALITY: pr-count pass une seule PR (pas de `.gstack/ship-policy.json`), documentation seule docs/designs/suivi-cadeaux-multi-utilisateur.md:1
+
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship.
+
+- [ ] **T1 (P1, human: ~1h / CC: ~10min)** — auth — Lien magique sur `JdbcOneTimeTokenService` corrigé (CVE-2026-22751), 15 min, aucun jeton pour email inconnu
+  - Surfaced by: Architecture — C1, C2, D2
+  - Files: configuration Spring Security, migration Flyway des jetons
+  - Verify: tests « usage unique », « expiration 15 min », « 100 emails inventés → table vide »
+- [ ] **T2 (P1, human: ~45min / CC: ~10min)** — compteur — Table `compteur` et incrément atomique ; limite 5/email/h à l'étape 2
+  - Surfaced by: Qualité D1, Architecture D3
+  - Files: migration Flyway, service de compteur, filtre de demande de lien
+  - Verify: test d'incréments concurrents, test de la 6e demande
+- [ ] **T3 (P1, human: ~30min / CC: ~5min)** — démarrage — Rapprochement de l'opérateur au démarrage
+  - Surfaced by: Architecture D5
+  - Files: initialisation au démarrage
+  - Verify: trois tests de démarrage
+- [ ] **T4 (P2, human: ~15min / CC: ~5min)** — session — `Max-Age` du cookie à 30 jours
+  - Surfaced by: Architecture C3
+  - Files: configuration Spring Session
+  - Verify: test de présence du `Max-Age`
+- [ ] **T5 (P2, human: ~30min / CC: ~10min)** — quota IA — 429 serveur et message avec la limite configurée (étape 5)
+  - Surfaced by: Qualité C4
+  - Files: endpoint de génération, interface
+  - Verify: test de la 11e génération
+- [ ] **T6 (P2, human: ~15min / CC: ~5min)** — récap — Délai SMTP de 30 s par mail
+  - Surfaced by: Architecture C5
+  - Files: configuration SMTP
+  - Verify: test d'un SMTP lent
+- [ ] **T7 (P2, human: ~1h / CC: —)** — exploitation — SPF, DKIM, DMARC et essai de réception chez chaque invité avant invitation
+  - Surfaced by: Architecture D4
+  - Files: DNS du domaine d'envoi
+  - Verify: M11 point 7
+
+### Unresolved decisions that may bite you later
+- Remarques mineures de l'office-hours non tranchées : R3-4 (réactivation d'un lien), R3-6 (désignation du compte et 409 dans l'admin, exemption CSRF de `/internal/**`), R3-9 (part du test M2 à l'étape 2), R3-11 (Génération enregistrée seulement pour un lot réussi ?), R3-12 (tiers listés dans M7), R3-15 (JDK 25 à l'étape 1), R3-16 (source Keycloak AWS), R3-17 (prémisse 3), R3-20 (différence de temps de réponse), R3-22 (liste d'exclusion centralisée dans M2 ; reprise dans le plan de tests).
+
+### Completion summary
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted (PLAN_REALITY ci-dessous), 0 unverified premises sur les faits cités ; chiffres de temps étiquetés [estimé] par le document
+- Architecture Review: 6 issues found
+- Code Quality Review: 3 issues found
+- Test Review: diagram produced, 27 gaps identified
+- Performance Review: 0 issues found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 1 items proposed to user
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 10 in this review
+- Outside voice: codex, unavailable (non installé ; repli natif non lancé)
+- Parallelization: 1 lanes, 0 parallel / 1 sequential
+- Lake Score: 6/6
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
+| Outside Review | codex (`/plan-eng-review` outside voice) | Independent 2nd opinion | 1 | unavailable | — |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 36 issues, 0 critical gaps |
+| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+
+- **OUTSIDE COVERAGE:** codex, plan-review, unavailable (non installé ; repli natif non lancé), aucune constatation.
+- **VERDICT:** aucune revue CLEAR — eng review required (constatations traitées, 10 remarques mineures encore ouvertes).
+
+**UNRESOLVED DECISIONS:**
+- R3-4, R3-6, R3-9, R3-11, R3-12, R3-15, R3-16, R3-17, R3-20, R3-22 : remarques mineures de l'office-hours non tranchées par cette revue
