@@ -1,0 +1,192 @@
+{
+  "version": 2,
+  "round": 1,
+  "document": "/home/user/idees/docs/designs/suivi-cadeaux-multi-utilisateur.md",
+  "quality_score": 6,
+  "dimensions": {
+    "completeness": "ISSUES",
+    "consistency": "ISSUES",
+    "clarity": "ISSUES",
+    "scope": "PASS",
+    "feasibility": "ISSUES"
+  },
+  "findings": [
+    {
+      "id": "R1-1",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "La prémisse 6 exige un coût IA borné par utilisateur, mais M6 exclut la pré-génération du quota au motif qu'elle est « déjà bornée par D8 ». D8 ne borne que la durée totale d'une exécution (10 min par jour, tous utilisateurs confondus), pas le coût par utilisateur. Un utilisateur qui crée beaucoup de fiches avec des dates dans la fenêtre de 30 jours consomme toute l'échéance chaque jour. Pire : la règle d'origine (« suggestions générées seulement pour les Cibles sans idée IDÉE ») fait qu'un utilisateur qui écarte toutes les idées d'une Cible déclenche une nouvelle génération à chaque passage quotidien, sans limite ni comptage.",
+      "remedy": "Borner aussi la pré-génération par utilisateur (par exemple un nombre maximal de générations automatiques par utilisateur et par jour, ou une seule pré-génération par Cible et par semaine, ou ne pas régénérer automatiquement une Cible dont les idées ont été écartées), et l'indiquer dans M6 avec le comportement de la ligne du récap quand la borne est atteinte."
+    },
+    {
+      "id": "R1-2",
+      "dimension": "feasibility",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "M4 affirme que passer `actif = false` « invalide ses sessions ». Spring Session JDBC n'invalide rien quand une colonne métier change : avec une session de 30 jours glissants (M3), un compte désactivé par une insertion ou une mise à jour SQL reste connecté jusqu'à 30 jours. Le mécanisme qui rend cette affirmation vraie n'est pas décrit.",
+      "remedy": "Choisir et documenter le mécanisme : soit la commande de désactivation supprime les sessions de l'utilisateur (index par nom de principal de Spring Session), soit chaque requête authentifiée vérifie `actif` et invalide la session sinon. Préciser que la désactivation passe par cette commande et non par un simple UPDATE SQL, et que les jetons de lien magique en attente sont aussi invalidés."
+    },
+    {
+      "id": "R1-3",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "Le test d'étanchéité de M2 ne couvre que les identifiants passés dans le chemin d'un endpoint. Il ne couvre pas : les endpoints de liste (une liste qui oublie le filtre renvoie 200 et les données des autres), ni les identifiants étrangers passés dans le corps d'une création ou d'une modification (par exemple créer un Cadeau sur la Cible d'un autre utilisateur, ou une Occasion_Personne avec une Personne étrangère). La prémisse 1 (« aucune donnée d'un utilisateur n'est visible par un autre ») et le critère « 100 % des routes » reposent sur ce test.",
+      "remedy": "Étendre M2 : le test vérifie aussi que chaque endpoint de liste ne renvoie que les ressources de l'utilisateur de session (jeu de données à deux utilisateurs), et que chaque endpoint d'écriture refuse (404) un identifiant étranger présent dans le corps de la requête."
+    },
+    {
+      "id": "R1-4",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "La garantie en base de M2 ne porte que sur Occasion_Personne. Or Cible (modèle d'origine : « occasion + personne + année ») référence l'Occasion et la Personne ; si elle les référence séparément, rien en base n'interdit une Cible reliant l'Occasion d'un utilisateur à la Personne d'un autre, et Cadeau et Génération héritent ensuite d'un propriétaire ambigu. La phrase « Cible, Cadeau et Génération héritent du propriétaire par clés étrangères » ne précise pas par quel chemin.",
+      "remedy": "Fixer que Cible référence Occasion_Personne (ou porte les mêmes clés étrangères composites `(id, utilisateur_id)` vers Occasion et Personne), et préciser le chemin de propriété unique de Cadeau et Génération."
+    },
+    {
+      "id": "R1-5",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "M5 rend le récap par utilisateur, mais ne dit pas ce que répond l'endpoint du job quand certains utilisateurs ont reçu leur mail et d'autres non (D4 prévoit 200, 409 ou 502 pour un seul Récap). Le principe d'origine « un dimanche sans mail signale une panne » (D16) ne vaut plus pour l'opérateur : il ne reçoit que son propre mail et ne voit pas l'échec SMTP d'un invité, qui lui ne saura pas interpréter l'absence du mail.",
+      "remedy": "Définir le code de réponse agrégé du job (par exemple 502 dès qu'un Récap est en ÉCHEC, pour que le cron et la plateforme le signalent) et un moyen pour l'opérateur de voir les échecs par utilisateur (par exemple une ligne dans son propre récap ou un mail d'alerte)."
+    },
+    {
+      "id": "R1-6",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "M7 promet d'expliquer « comment demander la suppression de son compte », et le problème déclaré n°2 est la responsabilité de l'opérateur envers les données d'autrui, mais aucune procédure de suppression n'existe : M4 ne prévoit que la désactivation. Ni la suppression en cascade (Personne, Occasion, Cible, Cadeau, Génération, Récap, Identité, sessions, jetons, compteurs), ni le sort des données dans les sauvegardes de M9 ne sont décrits.",
+      "remedy": "Ajouter une commande documentée de suppression d'un compte (suppression en cascade de toutes ses données et sessions), indiquer le délai de disparition des sauvegardes (lié à la rétention à relever), et l'ajouter aux conditions de M11 ou à l'étape 5."
+    },
+    {
+      "id": "R1-7",
+      "dimension": "consistency",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "M7 résume ce qui part chez le fournisseur IA par « jamais le nom ». D7 dans `docs/designs/suivi-cadeaux.md` précise au contraire que seul le champ nom structuré est exclu : les notes libres et les libellés de l'historique partent tels quels, prénoms compris. La page de confidentialité destinée aux invités serait donc inexacte sur le point même qui motive la page.",
+      "remedy": "Reformuler M7 : le champ nom n'est jamais envoyé, mais les notes libres et les libellés des cadeaux le sont tels quels ; reprendre l'avertissement de D7 sur les données sensibles."
+    },
+    {
+      "id": "R1-8",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "La page de M7 ne cite que le fournisseur IA, alors que d'autres tiers reçoivent les données : l'hébergeur (Scaleway, base et conteneur) et le fournisseur SMTP, par lequel transitent le récap (noms et historique) et les liens de connexion.",
+      "remedy": "Lister dans M7 tous les tiers qui reçoivent des données (hébergeur, fournisseur SMTP, fournisseur IA) avec ce que chacun reçoit."
+    },
+    {
+      "id": "R1-9",
+      "dimension": "feasibility",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "M3 ne précise pas d'où vient l'URL du lien magique envoyé par mail. Construite à partir de l'en-tête Host de la requête (pratique courante dans les exemples de gestionnaire de succès de jeton), elle permet l'empoisonnement classique des liens de réinitialisation : un attaquant demande un lien pour l'email d'un utilisateur avec un Host à lui, la victime clique et le jeton part chez l'attaquant, qui se connecte à sa place.",
+      "remedy": "Exiger dans M3 que l'URL de base du lien provienne d'une variable de configuration (URL publique de l'application), jamais de la requête, et ajouter un test qui vérifie qu'un en-tête Host modifié ne change pas le lien envoyé."
+    },
+    {
+      "id": "R1-10",
+      "dimension": "consistency",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "Le critère du 7 février exige que le propriétaire se connecte par lien magique, donc qu'un Utilisateur et son Identité EMAIL existent dès l'étape 2. Or la commande de création de compte (M4) n'est prévue qu'à l'étape 5, « avant invitation », après le 7 février. La création du compte du propriétaire n'est décrite nulle part.",
+      "remedy": "Avancer la commande de création de compte de M4 à l'étape 2 (ou décrire la création du compte du propriétaire, par exemple par une variable de configuration au démarrage), en laissant à l'étape 5 seulement les invitations."
+    },
+    {
+      "id": "R1-11",
+      "dimension": "feasibility",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "Le document maintient l'échéance du 7 février et affirme que le multi-utilisateur « s'insère sans ajouter d'étape », mais ajoute aux étapes 1 à 4 un travail réel : modèle Utilisateur/Identité et clés composites, service de jetons sur PostgreSQL (peut-être maison), page de confirmation POST, limites de débit en base, test d'étanchéité sur toutes les routes, journal des tokens par utilisateur, récap par utilisateur, mesures de démarrage à froid. Calcul du budget : du 20 décembre 2026 au 7 février 2027 = 49 jours = 7 semaines ; 7 × 3 à 4 h = 21 à 28 h, d'où « environ 25 h ». Aucune estimation des étapes 1 à 4 n'est comparée à ce budget, et rien ne dit quoi reporter s'il est dépassé ; c'est pourtant sur ce budget que l'approche B a été écartée.",
+      "remedy": "Donner une estimation par étape (1 à 4, ajouts multi-utilisateur compris) et la comparer aux 21 à 28 h ; nommer les éléments qui glissent après le 7 février si l'estimation dépasse (par exemple les limites de débit ou le test d'étanchéité tant que le propriétaire est seul utilisateur, puisque M11 les exige seulement avant invitation)."
+    },
+    {
+      "id": "R1-12",
+      "dimension": "clarity",
+      "severity": "blocking",
+      "changed_text": null,
+      "problem": "Le quota de M6 est un prérequis d'invitation (M11), mais son comportement n'est pas défini : où le compteur est stocké (il doit survivre au passage à zéro, comme les compteurs de M3), à quelle heure et dans quel fuseau il se réinitialise, ce qui compte comme une génération (bouton « Générer » de l'appli, lien « [générer] » du mail, réessai automatique après réponse invalide), et ce que voit l'utilisateur quand il est atteint.",
+      "remedy": "Préciser dans M6 : compteur en base, journée en Europe/Paris, un appel réussi ou échoué compte pour une génération (réessai inclus ou non, à choisir), et le message affiché lorsque le quota est épuisé."
+    },
+    {
+      "id": "R1-13",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "La limite de 20 demandes par adresse IP et par heure (M3) suppose de connaître l'IP réelle du client. Derrière le proxy de Scaleway Serverless Containers, l'adresse vue par l'application est celle du proxy (limite partagée par tous) ou un en-tête X-Forwarded-For que le client peut forger.",
+      "remedy": "Préciser quelle source d'IP est utilisée (en-tête du proxy de confiance, dernier saut ajouté par la plateforme) et la configuration Spring correspondante."
+    },
+    {
+      "id": "R1-14",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "La session de « 30 jours glissants » (M3) ne suffit pas côté serveur : par défaut, le cookie de Spring Session est un cookie de session de navigateur, perdu à la fermeture du navigateur (fréquent sur mobile). Les utilisateurs non développeurs devraient alors se reconnecter souvent, ce que M3 veut éviter.",
+      "remedy": "Préciser que la durée d'inactivité de la session et la durée de vie (Max-Age) du cookie sont toutes deux réglées sur 30 jours."
+    },
+    {
+      "id": "R1-15",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Le premier recours de M8, le cache AOT de la JVM, exige Java 25 ou plus, mais aucun document ne fixe la version du JDK. Si l'étape 1 part sur Java 21, ce recours n'est pas disponible sans montée de version.",
+      "remedy": "Fixer à l'étape 1 un JDK 25 (LTS) comme version de base, ou prévoir la montée de version dans le traitement du démarrage à froid."
+    },
+    {
+      "id": "R1-16",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "L'approche B affirme que « Keycloak managé à bas prix n'existe que sur infrastructure AWS (Cloud-IAM, offre gratuite sans SLA) ». Cette affirmation exclusive n'a ni source ni date de vérification. Elle ne porte pas la décision, puisque B est aussi écartée pour son effort.",
+      "remedy": "Atténuer la phrase (« aucune offre trouvée hors AWS lors de la recherche du 2026-12-20 ») ou citer la source."
+    },
+    {
+      "id": "R1-17",
+      "dimension": "consistency",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "La prémisse 3 dit que le code dépend « d'un standard d'authentification, pas d'un fournisseur », alors que le MVP retenu utilise le lien magique de Spring Security, qui n'est pas un standard. Ce qui est réellement décidé, c'est un modèle d'identité indépendant du fournisseur (M1), OIDC étant ajouté plus tard.",
+      "remedy": "Reformuler la prémisse 3 : le modèle d'identité (Utilisateur + Identité par fournisseur) est indépendant du fournisseur, et OIDC pourra s'y ajouter sans migration."
+    },
+    {
+      "id": "R1-18",
+      "dimension": "consistency",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "`docs/designs/suivi-cadeaux-plan-de-tests.md` décrit encore `/login` comme « authentification de l'utilisateur unique » (ligne 14) et teste le refus de la 6e tentative de login pendant 15 min (ligne 48), comportements que M3 remplace. Le présent document n'amende que `suivi-cadeaux.md`.",
+      "remedy": "Indiquer que le plan de tests doit être mis à jour (lien magique, limites par email et IP, test d'étanchéité, récap par utilisateur) ou lister ici les cas de test remplacés."
+    },
+    {
+      "id": "R1-19",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "M1 et M2 ne listent pas toutes les nouvelles données : table des jetons à usage unique, compteurs de limite de débit (M3), compteurs de quota (M6). Par ailleurs, l'email est dupliqué entre Utilisateur.email et le sujet de l'Identité EMAIL, sans règle en cas de changement d'adresse.",
+      "remedy": "Ajouter ces tables au modèle de M1 et préciser qu'un changement d'email met à jour les deux (ou que l'Identité EMAIL lit l'email de l'Utilisateur)."
+    },
+    {
+      "id": "R1-20",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "M3 donne la même réponse pour un email connu ou inconnu, mais si l'envoi SMTP est fait de façon synchrone pour un email connu, la différence de temps de réponse révèle quels emails ont un compte.",
+      "remedy": "Préciser que l'envoi du mail ne retarde pas la réponse de façon mesurable (envoi borné, ou délai uniforme), ou accepter explicitement ce risque pour quatre comptes."
+    },
+    {
+      "id": "R1-21",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Le dimanche, une seule requête fait la pré-génération (échéance de 10 min, plus jusqu'à 60 s pour le dernier appel IA en cours) puis l'envoi de quatre mails, le tout sous le délai de requête de 15 min de D8. Calcul : 10 min + 1 min = 11 min, il reste 4 min pour quatre envois SMTP ; aucun délai d'expiration SMTP n'est fixé pour garantir que ces envois tiennent dans ce reste.",
+      "remedy": "Fixer un délai d'expiration SMTP (par exemple 30 s par mail, soit 2 min pour quatre) ou réserver explicitement le temps d'envoi avant l'échéance de pré-génération."
+    },
+    {
+      "id": "R1-22",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Le test de couverture des routes de M2 compare toutes les routes à la liste testée, mais certaines routes n'ont pas de ressource possédée (demande et confirmation du lien magique, `/internal/jobs/weekly-digest`, page de confidentialité). Sans liste d'exclusion explicite, le test échoue ou on y ajoute des exceptions au cas par cas.",
+      "remedy": "Prévoir dans M2 une liste d'exclusion explicite et revue, limitée aux routes sans ressource d'utilisateur."
+    }
+  ],
+  "prior": []
+}
