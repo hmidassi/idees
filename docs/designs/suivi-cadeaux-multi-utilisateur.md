@@ -52,7 +52,7 @@ Approche A pour le MVP, avec un modèle d'identité indépendant du fournisseur.
 Approche C. Décisions :
 
 ### M1 — Modèle d'identité
-- **Utilisateur** : id, email (unique, normalisé en minuscules), nom affiché, actif (booléen), opérateur (booléen, au plus un utilisateur à vrai, garanti par un index unique partiel), créé_le.
+- **Utilisateur** : id, email (unique, normalisé en minuscules), nom affiché, actif (booléen), opérateur (booléen, au plus un utilisateur à vrai, garanti par un index unique partiel), créé_le, dernière_connexion (mise à jour à chaque connexion réussie par lien magique ; revue CEO D2).
 - **Identité** : utilisateur, fournisseur, sujet ; unicité (fournisseur, sujet). Au MVP, un seul fournisseur, `EMAIL`, dont le sujet est l'email. Après le 7 février, une identité `OIDC:<émetteur>` se rattache à un utilisateur existant **par email vérifié** (`email_verified = true` exigé) ; un email inconnu ne crée jamais de compte.
 
 ### M2 — Étanchéité des espaces
@@ -78,13 +78,13 @@ Approche C. Décisions :
 - Limite : 5 demandes de lien par email (normalisé) et par heure, **dès l'étape 2** (revue D3). Pas de limite par adresse IP (revue D2) : derrière le proxy Scaleway, l'IP est soit celle du proxy, soit falsifiable ; à la place, aucun jeton n'est stocké pour un email inconnu ou inactif. Cette limite remplace le « blocage après 5 échecs » de D11, devenu sans objet sans mot de passe. Les compteurs sont dans la table `compteur` (revue D1), en base (survie au scale-to-zero).
 - Jetons : `JdbcOneTimeTokenService` de Spring Security, dans une version corrigée de la CVE-2026-22751 (revue C1), durée fixée explicitement à 15 min (C2).
 - Conservés de D11 : Spring Session JDBC et CSRF par cookie pour Angular. Durée de session : **30 jours glissants**, pour que les utilisateurs non développeurs ne se reconnectent pas à chaque visite ; `Max-Age` du cookie à 30 jours (revue C3).
-- Les mails de connexion passent par le SMTP déjà prévu pour le récap.
+- Les mails de connexion passent par le SMTP déjà prévu pour le récap. Un échec d'envoi d'un lien magique est journalisé (utilisateur, cause) et compté ; le pied de page opérateur de M5 affiche « N liens magiques non envoyés cette semaine » (revue CEO D4). Test : SMTP en panne → compteur à 1.
 
 ### M4 — Gestion des comptes (sans écran d'administration)
 Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les comptes passent donc par lui.
 - **Compte opérateur, créé au démarrage** (étape 2) : la variable de configuration `OPERATEUR_EMAIL` désigne le propriétaire. Au démarrage, dans une transaction (revue D5) : si un Utilisateur a cet email, il devient opérateur et tous les autres perdent l'indicateur ; si la base n'a aucun Utilisateur, l'application crée l'opérateur et son Identité `EMAIL` ; si l'email est introuvable alors qu'un opérateur existe, le démarrage est refusé avec un message clair. Le propriétaire se connecte ensuite par lien magique. Aucune commande n'est nécessaire avant le 7 février.
 - **Endpoints d'administration** (étape 5) sous `/internal/admin/comptes`, protégés par un **jeton d'administration distinct** du jeton du cron (variable d'environnement, comparaison en temps constant), appelés par l'opérateur avec `curl` et documentés dans le dépôt :
-  - **créer** un compte (Utilisateur + Identité `EMAIL`) ; l'invité se connecte ensuite lui-même par lien magique ;
+  - **créer** un compte (Utilisateur + Identité `EMAIL`). L'application envoie aussitôt à l'invité un **mail de bienvenue** : URL de l'appli (variable de configuration de M3), une phrase d'explication et un premier lien magique valable 15 min (revue CEO X1). L'invité se reconnecte ensuite lui-même par lien magique. Un échec SMTP n'annule pas la création : la réponse de l'endpoint le signale, et l'opérateur peut redemander un lien pour l'invité ;
   - **désactiver** un compte : `actif = false`, **suppression de ses sessions** Spring Session (par l'index du nom de principal) et de ses jetons en attente. En complément, chaque requête authentifiée vérifie `actif` et invalide la session sinon ;
   - **supprimer** un compte : suppression, par l'application dans une seule transaction et dans l'ordre des dépendances (les clés `RESTRICT` de M2 interdisent de compter sur une cascade en base), de toutes ses données (Personne, Occasion, Occasion_Personne, Cible, Cadeau, Génération, Récap, Identité, sessions, jetons, compteurs de M3 et M6). Les données restent dans les sauvegardes de M9 jusqu'à l'expiration de leur rétention (durée à relever chez Scaleway) ; la page de M7 l'indique. Le compte opérateur ne peut pas être supprimé par cet endpoint.
 - Ces routes n'ont pas de ressource d'utilisateur : elles sont exclues du test d'étanchéité de M2 et couvertes par leurs propres tests (jeton absent ou faux → 401).
@@ -94,7 +94,7 @@ Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les 
 - Le job quotidien parcourt tous les utilisateurs actifs. L'échéance de 10 min (D8) est **partagée** : la pré-génération traite les Cibles par date effective croissante, **tous utilisateurs confondus**, pour que la plus urgente passe d'abord, quel que soit son propriétaire.
 - Le dimanche, chaque utilisateur reçoit son mail à son adresse. D16 (mail court si rien à préparer) s'applique à chacun. Un échec SMTP pour un utilisateur ne bloque pas les autres. Délai d'expiration SMTP de 30 s par mail (revue C5), pour tenir dans les 15 min de la requête.
 - **Réponse du job** : `502` si au moins un Récap est en `ÉCHEC` à la fin de l'exécution, sinon `200`. Un Récap déjà `EN_COURS` dans une autre exécution est ignoré, sans faire échouer le job.
-- **Visibilité pour l'opérateur** : l'absence d'un mail chez un invité n'alerte personne, car l'invité ne sait pas l'interpréter. Le mail de l'utilisateur **opérateur** (M1), et lui seul, contient donc en pied de page l'état des Récaps des autres utilisateurs pour la semaine : « N envoyés, M en échec, K en cours ». Pour que ce pied de page soit à jour, **le mail de l'opérateur est envoyé en dernier** dans l'exécution du dimanche, après les envois des autres utilisateurs. Si c'est l'envoi de l'opérateur qui échoue, l'absence de son propre mail reste le signal (D16).
+- **Visibilité pour l'opérateur** : l'absence d'un mail chez un invité n'alerte personne, car l'invité ne sait pas l'interpréter. Le mail de l'utilisateur **opérateur** (M1), et lui seul, contient donc en pied de page l'état des Récaps des autres utilisateurs pour la semaine : « N envoyés, M en échec, K en cours », puis, pour chaque utilisateur, sa date de dernière connexion et son nombre de fiches Personne (revue CEO D2 : mesure du critère d'adoption), et le nombre de liens magiques non envoyés dans la semaine (revue CEO D4). Pour que ce pied de page soit à jour, **le mail de l'opérateur est envoyé en dernier** dans l'exécution du dimanche, après les envois des autres utilisateurs. Si c'est l'envoi de l'opérateur qui échoue, l'absence de son propre mail reste le signal (D16).
 
 ### M6 — Bornes de coût IA par utilisateur
 - **Génération automatique (job)** : le job ne génère automatiquement que pour une Cible qui n'a **jamais** eu de Génération. Écarter toutes les idées d'une Cible ne déclenche donc pas de nouvelle génération automatique : la ligne du récap affiche « suggestions indisponibles, [générer] ». Plafond supplémentaire : 10 générations automatiques par utilisateur et par jour. Au-delà, les Cibles restantes attendent le passage suivant.
@@ -106,7 +106,7 @@ Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les 
 ### M7 — Information des utilisateurs
 Page « Confidentialité » courte, liée depuis l'écran de connexion. Elle indique :
 - ce qui part chez le fournisseur IA (D7) : tranche d'âge, budget, type d'occasion, notes libres et libellés des cadeaux. Le **champ nom** n'est jamais envoyé, mais les notes et libellés partent **tels quels** : un prénom ou une information sensible écrite dedans est transmise. D'où l'avertissement sous le champ notes, repris sur cette page ;
-- que l'opérateur a un accès technique à la base ;
+- que l'opérateur a un accès technique à la base, et qu'il reçoit chaque dimanche, pour chaque utilisateur, la date de dernière connexion et le nombre de fiches (revue CEO D2) ;
 - la politique de sauvegarde ;
 - comment demander la suppression de son compte.
 
@@ -142,7 +142,7 @@ Une « personne commune » n'existe pas : chaque utilisateur a sa propre fiche. 
 - Comportement par défaut de la page de confirmation du lien magique (POST exigé ou non) : à vérifier ; M3 l'exige dans tous les cas.
 - Prix mensuel d'une instance Scaleway avec `min-scale = 1` à la taille mémoire choisie : non relevé (page de tarifs non lisible lors de la recherche).
 - Rétention des sauvegardes automatiques de la base managée Scaleway : non vérifiée.
-- Date cible de la première invitation : non fixée. Proposition : au plus tôt une semaine après le 7 février, une fois M11 rempli.
+- ~~Date cible de la première invitation~~ Fixée par la revue CEO (D3) : 7 mars 2027, une fois M11 rempli, à revoir si l'étape 2 dépasse 10 h.
 - Le meilleur ami, développeur, peut aussi relire le code. Lui donner un accès au dépôt est une décision du propriétaire, hors de ce document.
 
 ## Success Criteria
@@ -170,7 +170,7 @@ L'ordre de D10 est conservé. Seul ce qui est coûteux à changer après coup (s
 
 Ces estimations couvrent la conception, la revue et les essais du propriétaire, pas l'écriture du code (faite par Claude Code). Elles sont des ordres de grandeur, sans mesure. Le budget est juste : **si l'étape 2 dépasse 10 h**, le garde-fou anti-doublon et le banc d'évaluation, déjà reportables (D10), sortent du périmètre, et l'échéance du 7 février est réexaminée plutôt que de supprimer M2.
 
-**Après le 7 février, avant invitation (étape 5)** : test d'étanchéité complet (M2), bornes et quota IA (M6), page confidentialité (M7), endpoints d'administration des comptes (M4), test de restauration (M9) ; vérification de M11.
+**Après le 7 février, avant invitation (étape 5, ≈ 9 h [estimé, revue CEO D3] : M4 et mail de bienvenue 2 h, quota 429 1 h, M7 1 h, test de restauration M9 2 h, délivrabilité M11-7 1 h, étanchéité complète 1 h, mesure d'adoption 0,5 h, vérification M11 0,5 h ; invitation visée le 7 mars 2027, à revoir si l'étape 2 dépasse 10 h)** : test d'étanchéité complet (M2), bornes et quota IA (M6), page confidentialité (M7), endpoints d'administration des comptes (M4), test de restauration (M9) ; vérification de M11.
 
 **Ensuite** : laboratoire OIDC (M12), puis conception du partage (M10).
 
@@ -760,18 +760,169 @@ Synthesized from this review's findings. Each task derives from a specific findi
 - Parallelization: 1 lanes, 0 parallel / 1 sequential
 - Lake Score: 6/6
 
+## Revue CEO (/plan-ceo-review, 2026-12-20)
+
+Cible : ce document (chemin donné par l'utilisateur). Mode : SELECTIVE EXPANSION (réponse utilisateur au choix de mode, 2026-12-20) ; décisions D1–D7 de la revue d'ingénierie conservées.
+
+### Prémisses (0A)
+- La séparation des espaces est justifiée surtout pour l'épouse : elle figure dans la liste du propriétaire, un espace partagé gâcherait la surprise. Pour la belle-sœur et l'ami, la demande n'est pas prouvée ; le critère d'adoption (:151) la mesure après coup.
+- L'étape 5 (:171) n'a aucune estimation de temps : le coût réel du multi-utilisateur est hors budget.
+- « ce qu'aucun générateur de cadeaux ne fait » (:21) est exagéré : Giftster, GiftGather, GiftManager évitent déjà les doublons entre donneurs par réservation, mais à partir d'une liste rédigée par le destinataire. La différence réelle est la planification côté donneur avec IA et historique.
+
+### Rêve à 12 mois (0C)
+AUJOURD'HUI : plan mono-utilisateur, rien de codé → CE PLAN : 4 espaces étanches, lien magique, récap par utilisateur, IA bornée → IDÉAL : 2-3 foyers actifs, fiches rapprochées (M10), anti-doublon entre donneurs, OIDC (M12).
+
+### Vérifications HOLD (0G)
+Aucun report proposé : administration des comptes, test de restauration et page de confidentialité sont des conditions de M11 ; la complexité a déjà été réduite par D1 et D2.
+
+### Ledger CEO
+
+| ID et propriétaire | Contrat et preuve | Actuel | Proposé | Statut | Approbation exacte et périmètre |
+|---|---|---|---|---|---|
+| X1 (0G) | :85-86 « l'invité se connecte ensuite lui-même par lien magique » ; rien ne lui dit où ni comment | aucun mail à la création | mail de bienvenue à la création du compte | approved (reopened) | Instruction utilisateur « Après réflexion ajoute le mail de bienvenue au scope » (réponse à l'approbation des documents, 2026-12-20) : mail de bienvenue à la création (M4, étape 5) avec URL, explication et premier lien magique de 15 min ; échec SMTP signalé dans la réponse de l'endpoint. History : D1 = B) Reporter (TODOS), remplacée. |
+| X2 (0G) | :151 critère d'adoption « 2 des 3 invités … au moins 3 fiches » ; aucun moyen de le mesurer | non mesuré | pied de page opérateur : dernière connexion et nombre de fiches par utilisateur | approved | A) Ajouter au plan (réponse utilisateur à D2, 2026-12-20) : pied de page opérateur de M5 avec dernière connexion et nombre de fiches par utilisateur ; colonne dernière_connexion dans M1 ; mention dans M7 |
+
+Approbation des documents : A) Approuver et continuer (réponse utilisateur, 2026-12-20), après la réouverture de X1.
+
+### Interrogation temporelle (0I)
+```
+  HEURE 1 (fondations) : première migration Flyway avec Utilisateur, Identité, utilisateur_id, clés composites, table compteur (D1) ; sinon migration coûteuse plus tard.
+  HEURES 2-3 (cœur)    : lien magique Spring Security (C1, C2, D2, D3) ; surprise probable : page de confirmation par défaut contre page Angular, et CSRF sur le POST.
+  HEURES 4-5 (intégration) : récap par utilisateur (M5) et ordre d'envoi opérateur en dernier ; pied de page avec activité (X2).
+  HEURE 6+ (finition)  : test d'étanchéité qui compare la liste des routes ; c'est lui qu'on regrettera de ne pas avoir écrit tôt.
+```
+Effort : avant le 7 février ≈ 26 h propriétaire [estimé, document :167] ; CC+gstack : l'écriture du code, non chiffrée par le document.
+
+### Ledger CEO (suite)
+
+| ID et propriétaire | Contrat et preuve | Actuel | Proposé | Statut | Approbation exacte et périmètre |
+|---|---|---|---|---|---|
+| X3 (Section 1) | :171 étape 5 sans estimation ; :143 date d'invitation non fixée | étape 5 non chiffrée | estimation de l'étape 5 inscrite au tableau des étapes et date cible d'invitation | approved | A) Estimation + date (réponse utilisateur à D3, 2026-12-20) : étape 5 ≈ 9 h [estimé] détaillée dans Next Steps ; invitation visée le 7 mars 2027, à revoir si l'étape 2 dépasse 10 h |
+| X4 (Section 8) | :77 « aucun mail n'est envoyé » + même réponse pour tous ; un échec SMTP sur une demande de lien est invisible pour tous | échec silencieux | échec SMTP d'un lien magique journalisé et compté dans le pied de page opérateur | approved | A) Journal + pied de page (réponse utilisateur à D4, 2026-12-20) : journal structuré (utilisateur, cause), compteur hebdomadaire dans le pied de page opérateur (M5), test SMTP en panne → compteur à 1 |
+
+### Sections de la revue CEO
+
+**Section 1 — Architecture.** Le SMTP porte la connexion, la bienvenue et le récap : point de défaillance unique, atténué par les sessions de 30 jours et rendu visible par X4. Étape 5 non chiffrée → X3, approuvé. Retour arrière : redéploiement de l'image précédente ; la première migration Flyway porte déjà le schéma multi-utilisateur, donc pas de migration à défaire.
+
+**Section 2 — Erreurs et reprise.**
+```
+  CHEMIN                      | CE QUI PEUT ÉCHOUER          | REPRISE                             | L'UTILISATEUR VOIT
+  ----------------------------|------------------------------|-------------------------------------|---------------------------
+  demande de lien (M3)        | SMTP en panne                | journal + compteur opérateur (X4)   | réponse neutre ; opérateur alerté le dimanche
+  confirmation du lien        | jeton expiré / déjà utilisé  | refus, retour à la demande          | message « lien expiré, redemande-le »
+  création de compte (M4, X1) | SMTP en panne (bienvenue)    | compte créé, échec dans la réponse  | l'opérateur voit l'échec dans curl
+  génération IA (M6)          | quota atteint                | 429 (C4)                            | bouton désactivé avec la limite
+  récap (M5)                  | SMTP d'un utilisateur        | ÉCHEC, 502, reprise D9              | pied de page opérateur « M en échec »
+  démarrage (D5)              | OPERATEUR_EMAIL introuvable  | démarrage refusé                    | message clair dans les journaux
+```
+Aucun échec silencieux restant (X4 a fermé le dernier).
+
+**Section 3 — Sécurité.** Couverte par la revue d'ingénierie (C1, D2, D3, M2). Nouveau : le mail de bienvenue contient un lien valable 15 min ; un invité qui l'ouvre trop tard redemande un lien depuis l'URL donnée dans le même mail. Risque faible, pas de décision.
+
+**Section 4 — Données et cas limites.** Lien de bienvenue ouvert après 15 min : traité (redemande). Double clic sur la confirmation : C1 (une seule session). Invité désactivé qui garde le mail : jeton supprimé à la désactivation (M4). No new gap.
+
+**Section 5 — Qualité.** No issues found (D1 a supprimé le seul doublon).
+
+**Section 6 — Tests.** À ajouter au plan de tests, comme preuve des décisions approuvées : mail de bienvenue envoyé à la création et échec SMTP signalé sans annuler la création (X1) ; pied de page opérateur avec dernière connexion, nombre de fiches et liens non envoyés (X2, X4) ; SMTP en panne → compteur à 1 (X4).
+
+**Section 7 — Performance.** No issues found : 4 utilisateurs ; le pied de page ajoute deux requêtes agrégées par utilisateur et par semaine.
+
+**Section 8 — Observabilité.** Le récap reste le battement de cœur (D16). Lacune fermée : échecs de lien magique (X4). Mesure d'adoption ajoutée (X2).
+
+**Section 9 — Déploiement.** Une seule migration initiale ; pas de bascule progressive nécessaire. Vérification après déploiement : demander un lien pour le compte opérateur et le recevoir.
+
+**Section 10 — Trajectoire.** Réversibilité 4/5 (le schéma par utilisateur est durable, le reste est réglable). Dette : règle de changement d'email (TODO, D7 de la revue d'ingénierie). M10 et M12 restent possibles sans migration de données.
+
+**Section 11 — Design.** SKIPPED (no UI scope) au-delà de la page de confirmation et du bouton déjà décrits ; `/plan-design-review` n'est pas installé (`./setup --add-include plan-design-review`).
+
+### Outside voice (revue CEO)
+Outside voice unavailable: Codex non installé ; repli natif non lancé (la session ne lance pas de sous-agent sans demande explicite). Fix: installer Codex ou demander explicitement le sous-agent. (OUTSIDE_VOICE_UNAVAILABLE)
+
+### TODO (revue CEO)
+Aucun nouveau TODO : X1 est passé du report au périmètre ; X2, X3 et X4 sont dans le plan.
+
+Approval readiness: PASS — X1 (instruction utilisateur, réouverture), X2/D2, X3/D3, X4/D4 ; documents approuvés (A, après révision).
+
+### Reality rows (revue CEO)
+REALITY: premise-table pass prémisses vérifiées ; « ce qu'aucun générateur ne fait » corrigé (sources Giftster, GiftGather, GiftManager), unverified=0 docs/designs/suivi-cadeaux-multi-utilisateur.md:21
+REALITY: already-done pass aucun commit sur origin/main ne touche l'amendement 1b36509
+REALITY: surface-check pass aucune nouvelle commande ni route ; endpoints d'admin déjà décrits docs/designs/suivi-cadeaux-multi-utilisateur.md:85
+REALITY: binding-decisions pass D1–D7 de la revue d'ingénierie conservées docs/designs/suivi-cadeaux-multi-utilisateur.md:491
+REALITY: numbers finding étape 5 ≈ 9 h [estimé], aucune mesure ; total avant le 7 février ≈ 26 h [estimé] docs/designs/suivi-cadeaux-multi-utilisateur.md:173
+REALITY: deferred-asks pass aucune issue liée docs/designs/suivi-cadeaux-multi-utilisateur.md:9
+REALITY: pr-count pass une seule PR de documentation docs/designs/suivi-cadeaux-multi-utilisateur.md:1
+
+### Registres
+Failure modes : 6 chemins (tableau de la Section 2), 0 CRITICAL GAP.
+NOT in scope : partage M10 (hors MVP, décision office-hours) ; OIDC M12 (après le 7 février).
+What already exists : récap D4/D9/D16 réutilisé par utilisateur ; pied de page opérateur M5 réutilisé par X2 et X4 ; lien magique M3 réutilisé par X1.
+Dream state delta : le plan livre 4 espaces étanches et mesure l'adoption ; il manque pour l'idéal le rapprochement de fiches (M10) et l'OIDC (M12).
+
+## Implementation Tasks (revue CEO)
+- [ ] **C-T1 (P2, human: ~1h / CC: ~10min)** — comptes — Mail de bienvenue à la création, échec SMTP signalé dans la réponse
+  - Surfaced by: 0G — X1
+  - Files: endpoint d'administration M4, gabarit de mail
+  - Verify: test création → mail reçu (Mailpit) ; SMTP en panne → compte créé, échec signalé
+- [ ] **C-T2 (P2, human: ~30min / CC: ~5min)** — récap — Pied de page opérateur : dernière connexion, nombre de fiches, liens non envoyés
+  - Surfaced by: 0G — X2 ; Section 8 — X4
+  - Files: migration (dernière_connexion), gabarit du récap opérateur
+  - Verify: test du pied de page avec deux utilisateurs
+- [ ] **C-T3 (P2, human: ~20min / CC: ~5min)** — auth — Journal et compteur des liens magiques non envoyés
+  - Surfaced by: Section 8 — X4
+  - Files: gestionnaire d'envoi du lien magique, table compteur (D1)
+  - Verify: SMTP en panne → compteur à 1
+
+```
+  +====================================================================+
+  |            MEGA PLAN REVIEW — COMPLETION SUMMARY                   |
+  +====================================================================+
+  | Mode selected        | SELECTIVE EXPANSION                         |
+  | System Audit         | branche documentaire, aucun code ; 1 learning|
+  | Step 0               | 2 ajouts acceptés (X1 rouvert, X2), 0 coupe |
+  | Section 1  (Arch)    | 2 issues found (SMTP unique, étape 5 X3)    |
+  | Section 2  (Errors)  | 6 error paths mapped, 0 GAPS (après X4)     |
+  | Section 3  (Security)| 1 issues found, 0 High severity             |
+  | Section 4  (Data/UX) | 3 edge cases mapped, 0 unhandled            |
+  | Section 5  (Quality) | 0 issues found                              |
+  | Section 6  (Tests)   | Diagram produced, 3 gaps (tests à ajouter)  |
+  | Section 7  (Perf)    | 0 issues found                              |
+  | Section 8  (Observ)  | 1 gaps found (X4, fermé)                    |
+  | Section 9  (Deploy)  | 0 risks flagged                             |
+  | Section 10 (Future)  | Reversibility: 4/5, debt items: 1           |
+  | Section 11 (Design)  | SKIPPED (no UI scope)                       |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (2 items)                           |
+  | What already exists  | written                                     |
+  | Dream state delta    | written                                     |
+  | Error/rescue registry| 6 rows, 0 CRITICAL GAPS                     |
+  | Failure modes        | 6 total, 0 CRITICAL GAPS                    |
+  | TODOS.md updates     | 0 items proposed                            |
+  | Scope proposals      | 2 proposed, 2 accepted (EXP + SEL)          |
+  | CEO plan             | written                                     |
+  | Outside voice        | codex + unavailable                         |
+  | Lake Score           | N/A                                         |
+  | Diagrams produced    | 3 (architecture, erreurs, temporel)         |
+  | Stale diagrams found | 0                                           |
+  | Unresolved decisions | 0 (listed below)                            |
+  | Reality rows         | 7/7 rows (PLAN_REALITY), 0 unverified       |
+  +====================================================================+
+```
+
+### Unresolved Decisions
+Aucune dans la revue CEO. Les 10 remarques mineures de la revue d'ingénierie restent ouvertes.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
-| Outside Review | codex (`/plan-eng-review` outside voice) | Independent 2nd opinion | 1 | unavailable | — |
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | ISSUES OPEN | 2 proposals, 2 accepted, 0 deferred |
+| Outside Review | codex (outside voice, eng + CEO) | Independent 2nd opinion | 2 | unavailable | codex non installé, repli natif non lancé ; no completed external review |
 | Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 36 issues, 0 critical gaps |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** codex, plan-review, unavailable (non installé ; repli natif non lancé), aucune constatation.
-- **VERDICT:** aucune revue CLEAR — eng review required (constatations traitées, 10 remarques mineures encore ouvertes).
+- **OUTSIDE COVERAGE:** codex, plan-review (eng et CEO), unavailable ; aucune revue externe terminée.
+- **VERDICT:** aucune revue CLEAR — eng review required (la revue CEO a ajouté X1–X4 après la revue d'ingénierie).
 
 **UNRESOLVED DECISIONS:**
-- R3-4, R3-6, R3-9, R3-11, R3-12, R3-15, R3-16, R3-17, R3-20, R3-22 : remarques mineures de l'office-hours non tranchées par cette revue
+- + 10 unresolved from prior reviews

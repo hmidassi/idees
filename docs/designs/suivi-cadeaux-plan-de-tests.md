@@ -86,6 +86,11 @@ Cadre de test proposé (pas encore de code) : JUnit 5 + Testcontainers PostgreSQ
 - Occasion UNIQUE (crémaillère) : une seule Cible l'année de sa date, absente du récap l'année suivante (D17).
   Value: protects=récurrence ponctuelle (D17); fails_when=la création à la volée ignore la récurrence; why_new=aucun; seam=none; no_claim=none beyond protects
 
+- Mail de bienvenue (revue CEO X1) : la création d'un compte envoie un mail avec l'URL et un lien magique de 15 min ; SMTP en panne → compte créé quand même, échec signalé dans la réponse de l'endpoint.
+  Value: protects=premier contact de l'invité sans aide; fails_when=le mail n'est pas envoyé ou un échec SMTP annule la création; why_new=aucun; seam=none; no_claim=délivrabilité réelle (M11 point 7)
+- Pied de page opérateur (revue CEO X2, X4) : pour chaque utilisateur, dernière connexion et nombre de fiches ; « N liens magiques non envoyés cette semaine » ; SMTP en panne sur une demande de lien → compteur à 1 et ligne de journal.
+  Value: protects=critère d'adoption mesurable et panne de connexion visible; fails_when=la connexion ne met pas à jour dernière_connexion ou l'échec d'envoi n'est pas compté; why_new=aucun; seam=horloge injectable; no_claim=lecture effective du mail par l'opérateur
+
 ## Critical Paths
 - Cron → job → sélection des Cibles → génération IA bornée → mail SMTP → Récap `ENVOYÉ`.
   Value: protects=la boucle de valeur principale; fails_when=n'importe quel maillon casse; why_new=aucun; seam=none; no_claim=fournisseur IA réel (WireMock) et SMTP réel (Mailpit)
