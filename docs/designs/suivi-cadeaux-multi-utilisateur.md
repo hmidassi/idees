@@ -31,7 +31,7 @@ Les quatre utilisateurs partagent une partie de leur entourage. L'épouse figure
 
 1. Le MVP sépare complètement les espaces : aucune donnée d'un utilisateur n'est visible par un autre.
 2. Le partage entre utilisateurs (voir ce qu'un autre offre à une personne commune) est **hors MVP**. Quand il viendra, il sera volontaire et révocable, pour chaque utilisateur et chaque fiche.
-3. Le code dépend d'un **standard d'authentification**, pas d'un fournisseur : le fournisseur d'identité est un réglage.
+3. Le modèle d'identité est **indépendant du fournisseur** : le lien magique d'abord, OIDC ajouté ensuite sans migration de données.
 4. Le serverless est conservé. La charge de quatre utilisateurs est négligeable ; le démarrage à froid se **mesure** avant d'être traité.
 5. Sauvegarde et restauration deviennent une exigence avant toute invitation.
 6. Le coût de l'IA est supporté par le propriétaire ; il doit être borné par utilisateur.
@@ -42,7 +42,7 @@ Les quatre utilisateurs partagent une partie de leur entourage. L'épouse figure
 Login par lien envoyé par mail (`oneTimeTokenLogin()` de Spring Security 6.4+), sans fournisseur d'identité. Effort S, risque faible. Écartée au profit de C seulement parce qu'elle ne prévoit pas l'ajout d'OIDC.
 
 ### Approach B: OIDC dès le MVP
-`oauth2Login()` vers un fournisseur managé (Zitadel Cloud, région UE), puis Keycloak auto-hébergé. Écartée : effort M sur un budget de 25 h, et un tiers de plus entre les utilisateurs et l'appli. Keycloak managé à bas prix n'existe que sur infrastructure AWS (Cloud-IAM, offre gratuite sans SLA), ce qui contredit la contrainte hors GAFAM. Keycloak auto-hébergé impose une instance chaude permanente.
+`oauth2Login()` vers un fournisseur managé (Zitadel Cloud, région UE), puis Keycloak auto-hébergé. Écartée : effort M sur un budget de 25 h, et un tiers de plus entre les utilisateurs et l'appli. Aucune offre de Keycloak managé à bas prix hors AWS n'a été trouvée lors de la recherche du 2026-12-20 (Cloud-IAM, offre gratuite sans SLA, tourne sur AWS), ce qui contredit la contrainte hors GAFAM. Keycloak auto-hébergé impose une instance chaude permanente.
 
 ### Approach C: Lien magique maintenant, OIDC en laboratoire ensuite (retenue)
 Approche A pour le MVP, avec un modèle d'identité indépendant du fournisseur. Après le 7 février, une étape d'apprentissage dédiée ajoute OIDC (Keycloak, d'abord en `docker compose` local) **à côté** du lien magique, sans migration de données.
@@ -59,7 +59,7 @@ Approche C. Décisions :
 - `utilisateur_id` (non nul) sur **Personne**, **Occasion**, **Occasion_Personne** et **Récap**.
 - **Garantie en base** : Occasion_Personne référence Personne et Occasion par des clés étrangères composites `(id, utilisateur_id)`, ce qui interdit de lier une Occasion d'un utilisateur à la Personne d'un autre.
 - **Chemin de propriété unique** : la Cible référence **Occasion_Personne** (et non plus Occasion et Personne séparément), avec une unicité (occasion_personne, année) qui remplace l'unicité (occasion, personne, année) du plan d'origine. Cadeau et Génération référencent la Cible. Le propriétaire de toute donnée se lit donc par un seul chemin : Cadeau/Génération → Cible → Occasion_Personne → utilisateur.
-- **Retirer une personne d'une occasion ne détruit pas son historique** : la clé étrangère Cible → Occasion_Personne est en `ON DELETE RESTRICT`. Occasion_Personne porte un booléen `actif` : retirer la personne de l'occasion le passe à faux, ce qui arrête la création de nouvelles Cibles, tandis que les Cibles passées et leurs Cadeaux `OFFERT` restent dans l'historique et les exclusions envoyées à l'IA. La suppression physique d'un lien n'est possible que s'il ne porte aucune Cible. Test : retirer une personne d'une occasion conserve ses Cadeaux `OFFERT` dans l'historique.
+- **Retirer une personne d'une occasion ne détruit pas son historique** : la clé étrangère Cible → Occasion_Personne est en `ON DELETE RESTRICT`. Occasion_Personne porte un booléen `actif` : retirer la personne de l'occasion le passe à faux, ce qui arrête la création de nouvelles Cibles, tandis que les Cibles passées et leurs Cadeaux `OFFERT` restent dans l'historique et les exclusions envoyées à l'IA. La suppression physique d'un lien n'est possible que s'il ne porte aucune Cible. Rajouter la personne à l'occasion réactive le lien existant (actif = vrai) et retrouve son historique (revue d'ingénierie n° 2, D12). Test : retirer une personne d'une occasion conserve ses Cadeaux `OFFERT` dans l'historique.
 - **Suppression d'une Personne ou d'une Occasion depuis l'interface** : après une confirmation qui annonce le nombre de cadeaux supprimés, l'application supprime explicitement, dans une transaction et dans l'ordre, Cadeaux et Générations, puis Cibles, puis liens Occasion_Personne, puis la Personne ou l'Occasion. La clé `RESTRICT` ne protège que contre la suppression isolée d'un lien ; supprimer la Personne elle-même efface volontairement son historique.
 - **Un lien inactif sort aussi des échéances en cours** : le récap, la pré-génération et le bouton « Générer » ignorent toute Cible dont le lien Occasion_Personne est inactif, y compris une Cible déjà créée pour une date à venir. Ses cadeaux restent visibles sur la fiche et dans l'historique.
 - **Garantie applicative** : toute lecture ou écriture filtre par l'utilisateur de la session ; une ressource d'un autre utilisateur répond **404** (et non 403, pour ne pas confirmer son existence).
@@ -67,14 +67,14 @@ Approche C. Décisions :
   1. chaque endpoint qui prend un identifiant dans le chemin répond 404 pour une ressource de l'autre utilisateur ;
   2. chaque endpoint de liste ne renvoie que les ressources de l'utilisateur de session ;
   3. chaque endpoint d'écriture répond 404 quand le corps de la requête contient l'identifiant d'une ressource de l'autre utilisateur (par exemple un Cadeau sur la Cible d'autrui, une Occasion_Personne avec une Personne d'autrui).
-  Un nouvel endpoint non couvert fait échouer le test (liste des routes comparée à la liste testée).
+  Un nouvel endpoint non couvert fait échouer le test (liste des routes comparée à la liste testée), avec une liste d'exclusion explicite et revue, limitée aux routes sans ressource d'utilisateur (demande et confirmation du lien magique, `/internal/**`, page de confidentialité). Ce test est écrit **dès l'étape 2** (revue d'ingénierie n° 2, D10).
 
 ### M3 — Authentification par lien magique (remplace la partie mot de passe de D11)
 - `oneTimeTokenLogin()` de Spring Security. Les jetons sont stockés **en base** : le stockage en mémoire par défaut perdrait les jetons au passage à zéro. Une implémentation JDBC fournie par Spring est à confirmer ; à défaut, une implémentation maison de `OneTimeTokenService` sur PostgreSQL.
 - Jeton à usage unique, valable 15 minutes.
 - **L'URL du lien provient d'une variable de configuration** (URL publique de l'application), jamais de la requête (en-têtes Host ou X-Forwarded-Host). Sinon, un attaquant pourrait demander un lien pour l'email d'un utilisateur en forgeant le Host, et recevoir le jeton quand la victime clique. Test : une demande avec un Host modifié produit un lien identique.
 - Le lien du mail ouvre une **page de confirmation** qui envoie le jeton par **POST**. Un GET seul ne connecte jamais, ce qui protège des scanners de liens des messageries qui consommeraient le jeton.
-- Demande de lien pour un email inconnu ou inactif : même réponse que pour un email connu (« si ce compte existe, un lien a été envoyé »), aucun mail n'est envoyé et aucun jeton n'est stocké.
+- Demande de lien pour un email inconnu ou inactif : même réponse que pour un email connu (« si ce compte existe, un lien a été envoyé »), aucun mail n'est envoyé et aucun jeton n'est stocké. Le mail est envoyé **avant** la réponse HTTP (pas d'envoi en arrière-plan, que le serverless peut couper) ; la différence de temps de réponse, qui révèle qu'un email a un compte, est un risque accepté (revue d'ingénierie n° 2, D9).
 - Limite : 5 demandes de lien par email (normalisé) et par heure, **dès l'étape 2** (revue D3). Pas de limite par adresse IP (revue D2) : derrière le proxy Scaleway, l'IP est soit celle du proxy, soit falsifiable ; à la place, aucun jeton n'est stocké pour un email inconnu ou inactif. Cette limite remplace le « blocage après 5 échecs » de D11, devenu sans objet sans mot de passe. Les compteurs sont dans la table `compteur` (revue D1), en base (survie au scale-to-zero).
 - Jetons : `JdbcOneTimeTokenService` de Spring Security, dans une version corrigée de la CVE-2026-22751 (revue C1), durée fixée explicitement à 15 min (C2).
 - Conservés de D11 : Spring Session JDBC et CSRF par cookie pour Angular. Durée de session : **30 jours glissants**, pour que les utilisateurs non développeurs ne se reconnectent pas à chaque visite ; `Max-Age` du cookie à 30 jours (revue C3).
@@ -84,9 +84,10 @@ Approche C. Décisions :
 Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les comptes passent donc par lui.
 - **Compte opérateur, créé au démarrage** (étape 2) : la variable de configuration `OPERATEUR_EMAIL` désigne le propriétaire. Au démarrage, dans une transaction (revue D5) : si un Utilisateur a cet email, il devient opérateur et tous les autres perdent l'indicateur ; si la base n'a aucun Utilisateur, l'application crée l'opérateur et son Identité `EMAIL` ; si l'email est introuvable alors qu'un opérateur existe, le démarrage est refusé avec un message clair. Le propriétaire se connecte ensuite par lien magique. Aucune commande n'est nécessaire avant le 7 février.
 - **Endpoints d'administration** (étape 5) sous `/internal/admin/comptes`, protégés par un **jeton d'administration distinct** du jeton du cron (variable d'environnement, comparaison en temps constant), appelés par l'opérateur avec `curl` et documentés dans le dépôt :
-  - **créer** un compte (Utilisateur + Identité `EMAIL`). L'application envoie aussitôt à l'invité un **mail de bienvenue** : URL de l'appli (variable de configuration de M3), une phrase d'explication et un premier lien magique valable 15 min (revue CEO X1). L'invité se reconnecte ensuite lui-même par lien magique. Un échec SMTP n'annule pas la création : la réponse de l'endpoint le signale, et l'opérateur peut redemander un lien pour l'invité ;
+  - **créer** un compte (Utilisateur + Identité `EMAIL`). L'application envoie aussitôt à l'invité un **mail de bienvenue** : URL de l'appli (variable de configuration de M3), une phrase d'explication et un premier lien magique valable 15 min (revue CEO X1). L'invité se reconnecte ensuite lui-même par lien magique. Le lien de bienvenue passe par le même service de jetons (15 min) et compte dans la limite par email. Un échec SMTP n'annule pas la création : la réponse de l'endpoint le signale, et l'opérateur peut redemander un lien pour l'invité en saisissant son email dans le formulaire public ;
   - **désactiver** un compte : `actif = false`, **suppression de ses sessions** Spring Session (par l'index du nom de principal) et de ses jetons en attente. En complément, chaque requête authentifiée vérifie `actif` et invalide la session sinon ;
   - **supprimer** un compte : suppression, par l'application dans une seule transaction et dans l'ordre des dépendances (les clés `RESTRICT` de M2 interdisent de compter sur une cascade en base), de toutes ses données (Personne, Occasion, Occasion_Personne, Cible, Cadeau, Génération, Récap, Identité, sessions, jetons, compteurs de M3 et M6). Les données restent dans les sauvegardes de M9 jusqu'à l'expiration de leur rétention (durée à relever chez Scaleway) ; la page de M7 l'indique. Le compte opérateur ne peut pas être supprimé par cet endpoint.
+- Un compte est désigné par son email ; créer un email existant répond 409. `/internal/**` est exempté de la protection CSRF et authentifié uniquement par jeton (revue d'ingénierie n° 2, C6).
 - Ces routes n'ont pas de ressource d'utilisateur : elles sont exclues du test d'étanchéité de M2 et couvertes par leurs propres tests (jeton absent ou faux → 401).
 
 ### M5 — Récap par utilisateur (modifie D4, D8, D9, D16)
@@ -94,10 +95,10 @@ Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les 
 - Le job quotidien parcourt tous les utilisateurs actifs. L'échéance de 10 min (D8) est **partagée** : la pré-génération traite les Cibles par date effective croissante, **tous utilisateurs confondus**, pour que la plus urgente passe d'abord, quel que soit son propriétaire.
 - Le dimanche, chaque utilisateur reçoit son mail à son adresse. D16 (mail court si rien à préparer) s'applique à chacun. Un échec SMTP pour un utilisateur ne bloque pas les autres. Délai d'expiration SMTP de 30 s par mail (revue C5), pour tenir dans les 15 min de la requête.
 - **Réponse du job** : `502` si au moins un Récap est en `ÉCHEC` à la fin de l'exécution, sinon `200`. Un Récap déjà `EN_COURS` dans une autre exécution est ignoré, sans faire échouer le job.
-- **Visibilité pour l'opérateur** : l'absence d'un mail chez un invité n'alerte personne, car l'invité ne sait pas l'interpréter. Le mail de l'utilisateur **opérateur** (M1), et lui seul, contient donc en pied de page l'état des Récaps des autres utilisateurs pour la semaine : « N envoyés, M en échec, K en cours », puis, pour chaque utilisateur, sa date de dernière connexion et son nombre de fiches Personne (revue CEO D2 : mesure du critère d'adoption), et le nombre de liens magiques non envoyés dans la semaine (revue CEO D4). Pour que ce pied de page soit à jour, **le mail de l'opérateur est envoyé en dernier** dans l'exécution du dimanche, après les envois des autres utilisateurs. Si c'est l'envoi de l'opérateur qui échoue, l'absence de son propre mail reste le signal (D16).
+- **Visibilité pour l'opérateur** : l'absence d'un mail chez un invité n'alerte personne, car l'invité ne sait pas l'interpréter. Le mail de l'utilisateur **opérateur** (M1), et lui seul, contient donc en pied de page l'état des Récaps des autres utilisateurs pour la semaine : « N envoyés, M en échec, K en cours », puis, pour chaque utilisateur, sa date de dernière activité (dernier accès de ses sessions Spring Session, à défaut sa dernière connexion ; revue d'ingénierie n° 2, D8) et son nombre de fiches Personne (revue CEO D2 : mesure du critère d'adoption), et le nombre de liens magiques non envoyés dans la semaine (revue CEO D4). Pour que ce pied de page soit à jour, **le mail de l'opérateur est envoyé en dernier** dans l'exécution du dimanche, après les envois des autres utilisateurs. Si c'est l'envoi de l'opérateur qui échoue, l'absence de son propre mail reste le signal (D16).
 
 ### M6 — Bornes de coût IA par utilisateur
-- **Génération automatique (job)** : le job ne génère automatiquement que pour une Cible qui n'a **jamais** eu de Génération. Écarter toutes les idées d'une Cible ne déclenche donc pas de nouvelle génération automatique : la ligne du récap affiche « suggestions indisponibles, [générer] ». Plafond supplémentaire : 10 générations automatiques par utilisateur et par jour. Au-delà, les Cibles restantes attendent le passage suivant.
+- **Génération automatique (job)** : le job ne génère automatiquement que pour une Cible qui n'a **jamais** eu de Génération **et** aucune idée `IDÉE`. Une Génération n'est enregistrée que pour un lot réussi : un appel en échec est réessayé au passage suivant, dans le plafond (revue d'ingénierie n° 2, D11). Écarter toutes les idées d'une Cible ne déclenche donc pas de nouvelle génération automatique : la ligne du récap affiche « suggestions indisponibles, [générer] ». Plafond supplémentaire : 10 générations automatiques par utilisateur et par jour. Au-delà, les Cibles restantes attendent le passage suivant.
 - **Génération à la demande** : au plus **10 par utilisateur et par jour** [valeur de départ, à ajuster]. Chaque demande compte pour une génération, qu'elle réussisse ou échoue ; le réessai automatique après une réponse invalide fait partie de la même demande. Le lien « [générer] » du mail ouvre l'appli et passe par le même bouton, donc par le même quota.
 - **Compteurs** en base, dans la table `compteur` partagée avec M3 (revue D1 : clé, fenêtre, valeur ; incrément atomique `INSERT … ON CONFLICT DO UPDATE … WHERE valeur < limite RETURNING`), journée calculée en Europe/Paris. L'endpoint de génération répond **429** quand la limite est atteinte (revue C4).
 - **Quota atteint** : le bouton « Générer » est désactivé avec le message « Limite de {n} générations atteinte aujourd'hui, réessaie demain », {n} venant du réglage.
@@ -105,6 +106,7 @@ Le conteneur serverless n'exécute qu'un serveur HTTP : les opérations sur les 
 
 ### M7 — Information des utilisateurs
 Page « Confidentialité » courte, liée depuis l'écran de connexion. Elle indique :
+- les tiers qui reçoivent des données (revue d'ingénierie n° 2, C8) : l'hébergeur Scaleway (toute la base), le fournisseur SMTP (adresse email et contenu des mails : liens, récap avec prénoms et idées), le fournisseur IA (voir ci-dessous) ;
 - ce qui part chez le fournisseur IA (D7) : tranche d'âge, budget, type d'occasion, notes libres et libellés des cadeaux. Le **champ nom** n'est jamais envoyé, mais les notes et libellés partent **tels quels** : un prénom ou une information sensible écrite dedans est transmise. D'où l'avertissement sous le champ notes, repris sur cette page ;
 - que l'opérateur a un accès technique à la base, et qu'il reçoit chaque dimanche, pour chaque utilisateur, la date de dernière connexion et le nombre de fiches (revue CEO D2) ;
 - la politique de sauvegarde ;
@@ -113,7 +115,7 @@ Page « Confidentialité » courte, liée depuis l'écran de connexion. Elle ind
 ### M8 — Démarrage à froid : mesurer, puis traiter
 - Scaleway met les conteneurs à zéro après **15 min d'inactivité**, délai non configurable.
 - **Mesure pendant l'étape 1** : temps jusqu'au premier octet d'une page après plus de 15 min d'inactivité, 5 mesures, médiane notée dans ce document.
-- Si la médiane dépasse **5 s** : activer le **cache AOT de la JVM** (Java 25+, recommandé par Spring Boot plutôt que CDS), puis mesurer à nouveau.
+- Si la médiane dépasse **5 s** : activer le **cache AOT de la JVM** (Java 25+, recommandé par Spring Boot plutôt que CDS), puis mesurer à nouveau. Le JDK 25 (LTS) est fixé dès l'étape 1 (revue d'ingénierie n° 2, C7).
 - Si elle dépasse encore 5 s : `min-scale = 1` (instance toujours chaude, coût mensuel à relever sur la grille Scaleway avant de décider).
 - **GraalVM native est hors MVP** : aucune preuve trouvée que le SDK Java d'Anthropic (D15) compile en image native, et le build natif est long et coûteux en CI.
 
@@ -163,14 +165,14 @@ L'ordre de D10 est conservé. Seul ce qui est coûteux à changer après coup (s
 | Étape | Contenu | Temps du propriétaire [estimé] |
 |---|---|---|
 | 1 | Squelette déployé (inchangé) + mesure du démarrage à froid (M8) | 7 h (compte Scaleway, OpenTofu, cron, premiers déploiements) |
-| 2 | Domaine et CRUD avec Utilisateur, Identité, `utilisateur_id` et clés composites dès la première migration Flyway (M1, M2) ; lien magique avec jetons en base, page de confirmation POST, URL configurée et limite de 5 demandes par email et par heure (M3, revue D3) à la place du login par mot de passe ; compte opérateur créé au démarrage (M4) | 8 h, dont environ 1 h due au multi-utilisateur |
+| 2 | Domaine et CRUD avec Utilisateur, Identité, `utilisateur_id` et clés composites dès la première migration Flyway (M1, M2) ; lien magique avec jetons en base, page de confirmation POST, URL configurée et limite de 5 demandes par email et par heure (M3, revue D3) à la place du login par mot de passe ; compte opérateur créé au démarrage (M4) ; test d'étanchéité complet de M2 (revue d'ingénierie n° 2, D10) | 8,5 h, dont environ 1,5 h due au multi-utilisateur |
 | 3 | `SuggestionPort` (inchangé) | 5 h |
 | 4 | Job récap par utilisateur (M5), règle « jamais de génération automatique deux fois pour une Cible » (M6) | 6 h |
-| | **Total avant le 7 février** | **≈ 26 h**, pour un budget de 21 à 28 h (7 semaines × 3 à 4 h) |
+| | **Total avant le 7 février** | **≈ 26,5 h** [estimé], pour un budget de 21 à 28 h (7 semaines × 3 à 4 h) |
 
 Ces estimations couvrent la conception, la revue et les essais du propriétaire, pas l'écriture du code (faite par Claude Code). Elles sont des ordres de grandeur, sans mesure. Le budget est juste : **si l'étape 2 dépasse 10 h**, le garde-fou anti-doublon et le banc d'évaluation, déjà reportables (D10), sortent du périmètre, et l'échéance du 7 février est réexaminée plutôt que de supprimer M2.
 
-**Après le 7 février, avant invitation (étape 5, ≈ 9 h [estimé, revue CEO D3] : M4 et mail de bienvenue 2 h, quota 429 1 h, M7 1 h, test de restauration M9 2 h, délivrabilité M11-7 1 h, étanchéité complète 1 h, mesure d'adoption 0,5 h, vérification M11 0,5 h ; invitation visée le 7 mars 2027, à revoir si l'étape 2 dépasse 10 h)** : test d'étanchéité complet (M2), bornes et quota IA (M6), page confidentialité (M7), endpoints d'administration des comptes (M4), test de restauration (M9) ; vérification de M11.
+**Après le 7 février, avant invitation (étape 5, ≈ 8,5 h [estimé, revue CEO D3, moins 0,5 h passée à l'étape 2 par D10] : M4 et mail de bienvenue 2 h, quota 429 1 h, M7 1 h, test de restauration M9 2 h, délivrabilité M11-7 1 h, extension du test d'étanchéité 0,5 h, mesure d'adoption 0,5 h, vérification M11 0,5 h ; invitation visée le 7 mars 2027, à revoir si l'étape 2 dépasse 10 h)** : test d'étanchéité complet (M2), bornes et quota IA (M6), page confidentialité (M7), endpoints d'administration des comptes (M4), test de restauration (M9) ; vérification de M11.
 
 **Ensuite** : laboratoire OIDC (M12), puis conception du partage (M10).
 
@@ -911,18 +913,199 @@ Dream state delta : le plan livre 4 espaces étanches et mesure l'adoption ; il 
 ### Unresolved Decisions
 Aucune dans la revue CEO. Les 10 remarques mineures de la revue d'ingénierie restent ouvertes.
 
+## Revue d'ingénierie n° 2 (/plan-eng-review, 2026-12-20, après la revue CEO)
+
+Cible : ce document (chemin donné par l'utilisateur). Portée : ajouts X1–X4 de la revue CEO et remarques mineures restées ouvertes. Scope Challenge : scope accepted as-is (aucun nouveau service, seuil de complexité non franchi).
+
+### Corrections et preuves requises (sans question)
+- C6 (R3-6, M4) : `/internal/**` est exempté du CSRF et authentifié par le seul jeton d'administration, condition pour que les appels `curl` approuvés fonctionnent ; un compte est désigné par son email ; créer un email existant répond 409 (contrainte d'unicité de M1).
+- C7 (R3-15, M8) : le cache AOT de M8 exige Java 25 ; le JDK 25 (LTS) est fixé dès l'étape 1.
+- C8 (R3-12, R3-16, R3-17, R3-22) : M7 liste les trois tiers (hébergeur, SMTP, IA) et ce que chacun reçoit ; l'approche B dit « aucune offre trouvée hors AWS lors de la recherche du 2026-12-20 » ; la prémisse 3 devient « modèle d'identité indépendant du fournisseur, OIDC ajouté sans migration » ; la liste d'exclusion du test M2 est explicite et revue (déjà dans le plan de tests).
+- C9 (X1) : « redemander un lien pour l'invité » se fait par le formulaire public avec l'email de l'invité ; le lien de bienvenue passe par le même `OneTimeTokenService` (15 min, C2) et compte dans la limite par email (D3).
+
+## Decision ledger (revue d'ingénierie n° 2)
+
+### R7: Mesure d'activité de X2
+Finding: 1, INFORMATIONAL, confiance 8/10, M1 « dernière_connexion (mise à jour à chaque connexion réussie par lien magique) » ; M3 « 30 jours glissants » : un invité actif chaque jour affiche une « dernière connexion » vieille de 29 jours. Revue Architecture.
+Plan baseline: X2 approuvé (D2 de la revue CEO) : dernière connexion par lien magique.
+Runtime evidence: inconnu (pas de code). Spring Session JDBC stocke `LAST_ACCESS_TIME` et `PRINCIPAL_NAME` par session.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R7 mesure | dernière connexion par lien | dernière activité = max(`LAST_ACCESS_TIME`) des sessions de l'utilisateur, sinon dernière connexion ; colonne dernière_connexion conservée | inchangé |
+Question D8:
+D8 — Dernière connexion ou dernière activité (X2, M1) ? ELI10 : avec une session de 30 jours, ta belle-sœur ne se reconnecte presque jamais. Si elle utilise l'appli tous les jours, le pied de page dira quand même « dernière connexion il y a 29 jours », et tu croiras qu'elle a décroché. Spring Session note déjà la date du dernier accès de chaque session : on peut l'afficher sans nouvelle colonne. Recommendation: A because la mesure d'adoption approuvée serait trompeuse sans ça, pour une requête de plus.
+Header: Activity
+Options:
+A) Dernière activité (recommended)
+Afficher la date du dernier accès (max `LAST_ACCESS_TIME` des sessions de l'utilisateur), et à défaut la dernière connexion. Test : accès d'hier avec connexion il y a 20 jours → hier. Effort CC ~5 min.
+B) Garder dernière connexion
+Afficher la date de la dernière connexion par lien magique. Aucun effort ; mesure trompeuse avec la session de 30 jours.
+
+State: approved
+Actual answer: A) Dernière activité (réponse utilisateur à D8, 2026-12-20)
+Accepted scope: le pied de page opérateur affiche la dernière activité = max(LAST_ACCESS_TIME) des sessions Spring Session de l'utilisateur, à défaut sa dernière connexion (colonne conservée) ; test : accès d'hier avec connexion il y a 20 jours → hier.
+History: none
+
+### R8: Envoi du lien magique synchrone et différence de temps (R3-20)
+Finding: 2, INFORMATIONAL, confiance 7/10, M3 « même réponse que pour un email connu » ; R3-20 ; D8 du plan d'origine « Pas de réponse 202 suivie d'un traitement en arrière-plan, car en serverless le CPU peut être coupé après la réponse ». Revue Architecture.
+Plan baseline: aucune règle (R3-20 ouvert).
+Runtime evidence: inconnu.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R8 envoi | non précisé | synchrone ; différence de temps acceptée et écrite dans M3 (révèle seulement qu'un email a un compte, 4 comptes, inscription fermée) ; nécessaire pour compter les échecs (X4) | asynchrone après réponse ; risque de mail jamais parti (CPU coupé), compteur X4 peu fiable |
+Question D9:
+D9 — Envoi du lien magique pendant ou après la réponse (M3, R3-20) ? ELI10 : si l'appli envoie le mail avant de répondre, un curieux peut mesurer que la réponse est plus lente pour un email qui a un compte. Si elle répond d'abord et envoie ensuite, Scaleway peut couper le processeur après la réponse et le mail ne part jamais, sans que personne le sache. Recommendation: A because perdre un lien de connexion en silence est pire que révéler qu'un des 4 emails a un compte.
+Header: Link send
+Options:
+A) Synchrone, risque accepté (recommended)
+Envoyer avant de répondre ; écrire dans M3 que la différence de temps est acceptée. Le compteur d'échecs (X4) reste exact. Effort CC ~0 min.
+B) Asynchrone
+Répondre puis envoyer en arrière-plan ; masque la différence de temps, mais le mail peut ne jamais partir en serverless. Effort CC ~10 min, risque élevé.
+
+State: approved
+Actual answer: A) Synchrone, risque accepté (réponse utilisateur à D9, 2026-12-20)
+Accepted scope: le lien magique est envoyé avant la réponse HTTP ; M3 indique que la différence de temps de réponse (qui révèle qu'un email a un compte) est acceptée ; le compteur d'échecs X4 reste exact.
+History: none
+
+### R9: Part du test d'étanchéité à l'étape 2 (R3-9)
+Finding: 3, INFORMATIONAL, confiance 8/10, :164 étape 2 ne cite aucun test M2 ; :171 « test d'étanchéité complet » à l'étape 5. Revue Tests.
+Plan baseline: test complet à l'étape 5, part de l'étape 2 non dite.
+Runtime evidence: inconnu.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R9 test M2 | étape 5 | test complet dès l'étape 2 (jeu à deux utilisateurs, comparaison des routes) ; l'étape 5 ne fait que l'étendre aux routes ajoutées | clé composite en base seulement à l'étape 2, reste à l'étape 5 |
+Question D10:
+D10 — Test d'étanchéité dès l'étape 2 (M2) ? ELI10 : le test qui vérifie qu'un utilisateur ne voit jamais les données d'un autre compare toutes les routes de l'API. Plus il arrive tard, plus il y a de routes à rattraper. Écrit à l'étape 2, chaque nouvelle route est couverte au moment où elle naît. Recommendation: A because ce test coûte le moins cher quand il y a peu de routes, et il protège la garantie centrale de l'amendement.
+Header: M2 test
+Options:
+A) Complet à l'étape 2 (recommended)
+Écrire le test d'étanchéité complet à l'étape 2 ; il échoue dès qu'une route n'est pas couverte. Effort humain ~30 min de plus à l'étape 2, CC ~15 min.
+B) Partiel à l'étape 2
+Seul le test de la clé composite à l'étape 2 ; le test des routes à l'étape 5. Aucun effort maintenant ; rattrapage de toutes les routes plus tard.
+
+State: approved
+Actual answer: A) Complet à l'étape 2 (réponse utilisateur à D10, 2026-12-20)
+Accepted scope: le test d'étanchéité complet de M2 (jeu à deux utilisateurs, comparaison des routes avec liste d'exclusion) est écrit à l'étape 2 (~30 min propriétaire de plus) ; l'étape 5 l'étend seulement aux routes qu'elle ajoute.
+History: none
+
+### R10: Génération enregistrée seulement pour un lot réussi (R3-11)
+Finding: 4, INFORMATIONAL, confiance 7/10, M6 « le job ne génère automatiquement que pour une Cible qui n'a jamais eu de Génération » ; R3-11. Revue Architecture.
+Plan baseline: non précisé.
+Runtime evidence: inconnu.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R10 Génération en échec | non précisé | Génération enregistrée seulement pour un lot réussi ; un échec reste réessayé au passage suivant, dans le plafond de 10 par jour ; les deux règles (jamais de Génération ET aucune IDÉE) s'appliquent | tout appel enregistre une Génération ; un échec n'est plus réessayé automatiquement |
+Question D11:
+D11 — Un appel IA en échec compte-t-il comme « déjà généré » (M6) ? ELI10 : la règle dit « pas de deuxième génération automatique pour une Cible ». Si un appel échoue (API en panne), faut-il considérer la Cible comme servie ? Si oui, elle n'aura jamais d'idées automatiques ; si non, le job réessaie le lendemain, dans la limite de 10 par jour. Recommendation: A because une panne passagère ne doit pas priver une Cible d'idées, et le plafond borne déjà le coût.
+Header: Failed gen
+Options:
+A) Seulement les réussites (recommended)
+N'enregistrer une Génération que pour un lot réussi ; réessai automatique le lendemain, dans le plafond. Test : échec puis succès le lendemain. Effort CC ~5 min.
+B) Tout appel compte
+Enregistrer aussi les échecs ; plus de réessai automatique, l'utilisateur clique « Générer ». Effort CC ~5 min ; une panne d'un jour prive la Cible d'idées.
+
+State: approved
+Actual answer: A) Seulement les réussites (réponse utilisateur à D11, 2026-12-20)
+Accepted scope: une Génération n'est enregistrée que pour un lot réussi ; un échec est réessayé automatiquement au passage suivant, dans le plafond de 10 par utilisateur et par jour ; la génération automatique exige à la fois aucune Génération et aucune IDÉE ; test : échec puis succès le lendemain.
+History: none
+
+### R11: Rajouter une personne retirée d'une occasion (R3-4)
+Finding: 5, INFORMATIONAL, confiance 8/10, M2 « Occasion_Personne porte un booléen actif » ; unicité (occasion, personne) ; R3-4. Revue Architecture.
+Plan baseline: non précisé.
+Runtime evidence: inconnu.
+Comparison grid:
+| Choix | Actuel | A | B |
+|---|---|---|---|
+| R11 réajout | non précisé | réactive le lien existant (actif = vrai), historique retrouvé | refus 409 « personne déjà liée, inactive » |
+Question D12:
+D12 — Rajouter à une occasion une personne qu'on en avait retirée (M2) ? ELI10 : si tu retires ta cousine de Noël puis la rajoutes, l'appli peut soit rallumer l'ancien lien (et retrouver les cadeaux des années passées), soit refuser. Recommendation: A because c'est ce que l'utilisateur attend, et le lien porte l'historique.
+Header: Re-add
+Options:
+A) Réactiver (recommended)
+Rajouter réactive le lien existant ; ses Cibles et son historique redeviennent actifs. Test : retirer puis rajouter → mêmes Cadeaux OFFERT visibles. Effort CC ~5 min.
+B) Refuser
+Répondre 409 ; l'utilisateur ne peut pas rajouter la personne. Effort CC ~3 min ; impasse pour l'utilisateur.
+
+State: approved
+Actual answer: A) Réactiver (réponse utilisateur à D12, 2026-12-20)
+Accepted scope: rajouter une personne retirée d'une occasion réactive le lien Occasion_Personne existant (actif = vrai) ; ses Cibles et son historique redeviennent actifs ; test : retirer puis rajouter → mêmes Cadeaux OFFERT visibles.
+History: none
+
+Approval readiness: PASS — R7/D8, R8/D9, R9/D10, R10/D11, R11/D12, chacune avec sa réponse utilisateur du 2026-12-20 ; C6–C9 servent des contrats approuvés (M4, M8, M7, X1).
+
+### Revue n° 2 — sections
+- **Architecture** : [INFORMATIONAL] (confidence: 8/10) M1 dernière_connexion vs session de 30 jours → D8 approuvée. [INFORMATIONAL] (confidence: 7/10) envoi synchrone ou différé du lien → D9 approuvée. [INFORMATIONAL] (confidence: 7/10) Génération en échec → D11 approuvée. [INFORMATIONAL] (confidence: 8/10) réajout d'une personne → D12 approuvée. Deux formes : inchangées depuis la revue n° 1 (X1–X4 réutilisent des modules existants, aucune nouvelle frontière).
+- **Qualité** : No issues found (C6–C9 sont des précisions).
+- **Tests** : [INFORMATIONAL] (confidence: 8/10) test M2 repoussé à l'étape 5 → D10 approuvée. Plan de tests complété (D8, D9, D11, D12, X1, X2, X4).
+```
+CODE PATHS ajoutés (proposés)                       USER FLOWS
+[+] Pied de page opérateur (X2, X4, D8)              [+] Invité reçoit la bienvenue (X1)
+  ├── [GAP] dernière activité > dernière connexion     ├── [GAP] [→E2E] (headless) curl créer → mail Mailpit → lien
+  └── [GAP] SMTP en panne → compteur à 1               └── [GAP] SMTP en panne → compte créé, échec signalé
+[+] Job IA (D11): [GAP] échec puis succès lendemain  [+] Réajout d'une personne (D12): [GAP]
+[+] Lien magique (D9): [GAP] envoi avant réponse
+COVERAGE: 0/8 (aucun code) | GAPS: 8, tous inscrits au plan de tests
+```
+- **Performance** : No issues found (requête max(`LAST_ACCESS_TIME`) par utilisateur, 4 utilisateurs, une fois par semaine).
+
+### Reality rows (revue n° 2)
+REALITY: premise-table pass faits Spring Session (`LAST_ACCESS_TIME`, `PRINCIPAL_NAME`) connus du schéma JDBC standard, unverified=0 docs/designs/suivi-cadeaux-multi-utilisateur.md:97
+REALITY: already-done pass rien sur origin/main 1b36509
+REALITY: surface-check pass aucune nouvelle route ; `/internal/**` déjà décrit docs/designs/suivi-cadeaux-multi-utilisateur.md:85
+REALITY: binding-decisions pass D1–D7, X1–X4 conservées ; D8 du plan d'origine (pas d'arrière-plan) respectée par D9 docs/designs/suivi-cadeaux-multi-utilisateur.md:79
+REALITY: numbers finding étape 2 portée à 8,5 h et total à ≈ 26,5 h [estimé], étape 5 à ≈ 8,5 h [estimé] docs/designs/suivi-cadeaux-multi-utilisateur.md:171
+REALITY: deferred-asks pass aucune issue liée docs/designs/suivi-cadeaux-multi-utilisateur.md:9
+REALITY: pr-count pass une seule PR de documentation docs/designs/suivi-cadeaux-multi-utilisateur.md:1
+
+### Outside voice (revue n° 2)
+Outside voice unavailable: Codex non installé ; repli natif non lancé (aucun sous-agent sans demande explicite). (OUTSIDE_VOICE_UNAVAILABLE)
+
+### Failure modes (revue n° 2)
+| Chemin | Panne | Test | Visible ? |
+|---|---|---|---|
+| Lien magique synchrone | SMTP lent | délai 30 s (C5) | oui, réponse lente |
+| Génération IA | panne d'un jour | D11 | oui, « suggestions indisponibles » puis réessai |
+| Pied de page | session expirée | D8 (repli sur connexion) | oui |
+Critical gaps: 0.
+
+## Implementation Tasks (revue d'ingénierie n° 2)
+- [ ] **T1–T7** de la revue n° 1 : reconduites (aucune livrée, pas de code).
+- [ ] **T8 (P2, human: ~20min / CC: ~5min)** — récap — Dernière activité depuis Spring Session (D8). Verify : test « actif hier, connecté il y a 20 jours ».
+- [ ] **T9 (P1, human: ~30min / CC: ~15min)** — tests — Test d'étanchéité complet à l'étape 2 (D10). Verify : une route non couverte fait échouer le test.
+- [ ] **T10 (P2, human: ~15min / CC: ~5min)** — job IA — Génération enregistrée seulement si réussie (D11). Verify : échec puis succès.
+- [ ] **T11 (P2, human: ~15min / CC: ~5min)** — domaine — Réactivation du lien au réajout (D12). Verify : retirer puis rajouter.
+
+### Completion summary (revue n° 2)
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted, 0 unverified premises
+- Architecture Review: 4 issues found
+- Code Quality Review: 0 issues found
+- Test Review: diagram produced, 9 gaps identified (1 constatation + 8 chemins)
+- Performance Review: 0 issues found
+- NOT in scope: inchangé (M10, M12)
+- What already exists: Spring Session `LAST_ACCESS_TIME` réutilisé (D8)
+- TODOS.md updates: 0 items proposed
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review (les 10 remarques mineures de la revue n° 1 sont tranchées : R3-4 D12, R3-6 C6, R3-9 D10, R3-11 D11, R3-12/16/17/22 C8, R3-15 C7, R3-20 D9)
+- Outside voice: codex, unavailable
+- Parallelization: 1 lanes, 0 parallel / 1 sequential
+- Lake Score: 5/5
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 2 proposals, 2 accepted, 0 deferred |
-| Outside Review | codex (outside voice, eng + CEO) | Independent 2nd opinion | 2 | unavailable | codex non installé, repli natif non lancé ; no completed external review |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 36 issues, 0 critical gaps |
+| Outside Review | codex (outside voice, eng ×2 + CEO) | Independent 2nd opinion | 3 | unavailable | codex non installé, repli natif non lancé ; no completed external review |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 2 | ISSUES OPEN | 13 issues, 0 critical gaps (toutes tranchées) |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** codex, plan-review (eng et CEO), unavailable ; aucune revue externe terminée.
-- **VERDICT:** CEO CLEARED — eng review required (Eng Review ISSUES OPEN, et la revue CEO a ajouté X1–X4 après elle).
+- **OUTSIDE COVERAGE:** codex, plan-review (eng ×2, CEO), unavailable ; aucune revue externe terminée.
+- **VERDICT:** CEO CLEARED — eng review ISSUES OPEN (constatations toutes tranchées et reportées dans le plan ; statut « clean » impossible tant que des constatations existent) — eng review required selon le tableau de bord.
 
-**UNRESOLVED DECISIONS:**
-- + 10 unresolved from prior reviews
+NO UNRESOLVED DECISIONS

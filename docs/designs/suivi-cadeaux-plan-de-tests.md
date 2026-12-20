@@ -52,7 +52,7 @@ Cadre de test proposé (pas encore de code) : JUnit 5 + Testcontainers PostgreSQ
   Value: protects=session JDBC, durée de 30 jours, CSRF; fails_when=le cookie redevient un cookie de navigateur ou la config de sécurité régresse; why_new=remplace le test de blocage après 5 échecs (supprimé avec le mot de passe); seam=none; no_claim=comportement du scale-to-zero réel
 
 ### Multi-utilisateur (amendement M1–M12)
-- Étanchéité, jeu de données à deux utilisateurs (M2) : chaque route avec identifiant dans le chemin répond 404 pour une ressource de l'autre ; chaque liste ne renvoie que les ressources de la session ; chaque écriture répond 404 si le corps cite une ressource de l'autre (Cadeau sur la Cible d'autrui, Occasion_Personne avec la Personne d'autrui). La liste des routes de l'application est comparée à la liste testée, avec une liste d'exclusion explicite (lien magique, `/internal/**`, page de confidentialité).
+- Étanchéité, jeu de données à deux utilisateurs (M2, écrit dès l'étape 2 par D10) : chaque route avec identifiant dans le chemin répond 404 pour une ressource de l'autre ; chaque liste ne renvoie que les ressources de la session ; chaque écriture répond 404 si le corps cite une ressource de l'autre (Cadeau sur la Cible d'autrui, Occasion_Personne avec la Personne d'autrui). La liste des routes de l'application est comparée à la liste testée, avec une liste d'exclusion explicite (lien magique, `/internal/**`, page de confidentialité).
   Value: protects=aucune donnée visible par un autre utilisateur (M2); fails_when=un endpoint oublie le filtre par utilisateur ou un nouvel endpoint n'est pas testé; why_new=aucun; seam=none; no_claim=accès direct à la base par l'opérateur
 - Clé composite (M2) : insérer en base une Occasion_Personne qui relie l'Occasion d'un utilisateur à la Personne d'un autre échoue.
   Value: protects=garantie en base de M2; fails_when=la clé composite est remplacée par une clé simple; why_new=le test d'endpoints ne couvre pas la base; seam=none; no_claim=none beyond protects
@@ -90,6 +90,15 @@ Cadre de test proposé (pas encore de code) : JUnit 5 + Testcontainers PostgreSQ
   Value: protects=premier contact de l'invité sans aide; fails_when=le mail n'est pas envoyé ou un échec SMTP annule la création; why_new=aucun; seam=none; no_claim=délivrabilité réelle (M11 point 7)
 - Pied de page opérateur (revue CEO X2, X4) : pour chaque utilisateur, dernière connexion et nombre de fiches ; « N liens magiques non envoyés cette semaine » ; SMTP en panne sur une demande de lien → compteur à 1 et ligne de journal.
   Value: protects=critère d'adoption mesurable et panne de connexion visible; fails_when=la connexion ne met pas à jour dernière_connexion ou l'échec d'envoi n'est pas compté; why_new=aucun; seam=horloge injectable; no_claim=lecture effective du mail par l'opérateur
+
+- Dernière activité (revue d'ingénierie n° 2, D8) : un utilisateur connecté il y a 20 jours et actif hier apparaît « hier » dans le pied de page opérateur ; sans session, la dernière connexion est affichée.
+  Value: protects=mesure d'adoption fidèle avec la session de 30 jours; fails_when=le pied de page lit la date de connexion; why_new=aucun; seam=horloge injectable; no_claim=none beyond protects
+- Génération en échec (D11) : un appel IA en échec n'enregistre pas de Génération ; le passage du lendemain réessaie et réussit ; une Cible avec une IDÉE manuelle n'est pas générée automatiquement.
+  Value: protects=règle « jamais deux fois » sans priver une Cible après une panne; fails_when=un échec est enregistré comme Génération; why_new=aucun; seam=horloge injectable; no_claim=comportement réel du fournisseur (WireMock)
+- Réajout d'une personne (D12) : retirer puis rajouter une personne à une occasion réactive le même lien ; ses Cadeaux OFFERT sont visibles.
+  Value: protects=historique conservé; fails_when=un second lien est créé ou l'ajout échoue sur l'unicité; why_new=aucun; seam=none; no_claim=none beyond protects
+- Lien magique envoyé avant la réponse (D9) : SMTP lent → la réponse attend l'envoi (au plus le délai SMTP de C5).
+  Value: protects=aucun mail perdu après la réponse en serverless; fails_when=l'envoi passe en arrière-plan; why_new=aucun; seam=none; no_claim=coupure CPU réelle de la plateforme
 
 ## Critical Paths
 - Cron → job → sélection des Cibles → génération IA bornée → mail SMTP → Récap `ENVOYÉ`.
