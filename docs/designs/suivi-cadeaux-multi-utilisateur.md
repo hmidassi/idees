@@ -915,14 +915,14 @@ Aucune dans la revue CEO. Les 10 remarques mineures de la revue d'ingénierie re
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | ISSUES OPEN | 2 proposals, 2 accepted, 0 deferred |
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 2 proposals, 2 accepted, 0 deferred |
 | Outside Review | codex (outside voice, eng + CEO) | Independent 2nd opinion | 2 | unavailable | codex non installé, repli natif non lancé ; no completed external review |
 | Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 36 issues, 0 critical gaps |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
 - **OUTSIDE COVERAGE:** codex, plan-review (eng et CEO), unavailable ; aucune revue externe terminée.
-- **VERDICT:** aucune revue CLEAR — eng review required (la revue CEO a ajouté X1–X4 après la revue d'ingénierie).
+- **VERDICT:** CEO CLEARED — eng review required (Eng Review ISSUES OPEN, et la revue CEO a ajouté X1–X4 après elle).
 
 **UNRESOLVED DECISIONS:**
 - + 10 unresolved from prior reviews
