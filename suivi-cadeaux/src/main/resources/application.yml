@@ -1,0 +1,70 @@
+# Toute la configuration passe par des variables d'environnement génériques
+# (aucune n'est propre à un hébergeur). Voir README.md pour la liste.
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  servlet:
+    session:
+      cookie:
+        max-age: 30d
+        http-only: true
+        same-site: lax
+        # Derrière le proxy TLS de l'hébergeur le cookie doit être Secure ; à mettre à false
+        # seulement pour un essai en http sur une autre machine que localhost.
+        secure: ${SESSION_COOKIE_SECURE:true}
+
+spring:
+  application:
+    name: suivi-cadeaux
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+  flyway:
+    enabled: true
+  session:
+    # Sessions en base (survivent au scale-to-zero) ; les tables viennent de Flyway (V4).
+    jdbc:
+      initialize-schema: never
+    # 30 jours glissants : les utilisateurs non développeurs ne se reconnectent pas à chaque
+    # visite (M3). Le Max-Age du cookie est réglé à la même valeur ci-dessous.
+    timeout: 30d
+  mail:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+app:
+  job-token: ${JOB_TOKEN:}
+  # URL publique de l'application : base des liens magiques (jamais déduite de la requête).
+  public-url: ${APP_PUBLIC_URL:}
+  mail:
+    from: ${MAIL_FROM:}
+    to: ${MAIL_TO:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    # Le contrôle SMTP ouvrirait une connexion à chaque sonde : inutile et coûteux.
+    mail:
+      enabled: false

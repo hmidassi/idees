@@ -714,7 +714,7 @@ REALITY: pr-count pass une seule PR (pas de `.gstack/ship-policy.json`), documen
 ## Implementation Tasks
 Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship.
 
-- [ ] **T1 (P1, human: ~1h / CC: ~10min)** — auth — Lien magique sur `JdbcOneTimeTokenService` corrigé (CVE-2026-22751), 15 min, aucun jeton pour email inconnu
+- [x] **T1 (P1, human: ~1h / CC: ~10min)** — auth — Lien magique sur `JdbcOneTimeTokenService` corrigé (CVE-2026-22751), 15 min, aucun jeton pour email inconnu *(livré dans `suivi-cadeaux/`, voir son README)*
   - Surfaced by: Architecture — C1, C2, D2
   - Files: configuration Spring Security, migration Flyway des jetons
   - Verify: tests « usage unique », « expiration 15 min », « 100 emails inventés → table vide »

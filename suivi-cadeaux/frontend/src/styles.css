@@ -1,0 +1,4 @@
+body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1rem; }
+app-root { display: block; max-width: 28rem; margin: 0 auto; }
+form { display: flex; flex-direction: column; gap: .5rem; }
+input, button { font: inherit; padding: .6rem; }
