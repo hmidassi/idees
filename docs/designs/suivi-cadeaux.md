@@ -6,6 +6,8 @@ Repo: hmidassi/idees
 Status: APPROVED
 Mode: Builder
 
+> **Amendé le 2026-12-20** par `docs/designs/suivi-cadeaux-multi-utilisateur.md` (M1–M12) : passage à quatre utilisateurs, login par lien magique à la place du mot de passe (remplace la partie mot de passe de D11), récap par utilisateur, bornes de coût IA par utilisateur. Les mentions « utilisateur unique » ci-dessous sont remplacées par cet amendement.
+
 ## Problem Statement
 
 Outil personnel (un seul utilisateur, le propriétaire) pour gérer les cadeaux à offrir à son entourage selon les occasions (Noël, anniversaires, Saint-Valentin, événements personnalisés). Trois douleurs déclarées, par ordre d'importance égale :

@@ -1,0 +1,313 @@
+{
+  "version": 2,
+  "round": 3,
+  "document": "/home/user/idees/docs/designs/suivi-cadeaux-multi-utilisateur.md",
+  "quality_score": 7,
+  "dimensions": {
+    "completeness": "ISSUES",
+    "consistency": "ISSUES",
+    "clarity": "ISSUES",
+    "scope": "PASS",
+    "feasibility": "ISSUES"
+  },
+  "findings": [
+    {
+      "id": "R3-1",
+      "dimension": "consistency",
+      "severity": "blocking",
+      "changed_text": "suppression en cascade de toutes ses données (Personne, Occasion, Occasion_Personne, Cible",
+      "problem": "M4 « supprimer » promet une suppression en cascade de toutes les données du compte, mais M2 met désormais la clé étrangère Cible → Occasion_Personne en ON DELETE RESTRICT. Une cascade en base depuis Utilisateur, Personne ou Occasion est donc bloquée dès qu'un lien porte une Cible : la suppression d'un compte qui a un historique échoue, alors que c'est une condition de M11 (point 5).",
+      "remedy": "Préciser que la suppression de compte est faite par l'application, dans une transaction, dans l'ordre des dépendances (Cadeau et Génération, puis Cible, puis Occasion_Personne, puis Personne, Occasion, Récap, Identité, sessions, jetons, compteurs, Utilisateur), et ajouter au test de M4 un compte qui a des Cadeaux OFFERT."
+    },
+    {
+      "id": "R3-2",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": "La suppression physique d'un lien n'est possible que s'il ne porte aucune Cible",
+      "problem": "Avec ON DELETE RESTRICT sur Cible → Occasion_Personne, supprimer depuis l'interface une Personne ou une Occasion qui a des Cibles devient impossible au niveau de la base (la cascade vers Occasion_Personne est bloquée). Le document ne dit pas ce que voit l'utilisateur dans ce cas : refus avec message, suppression de tout l'historique, ou archivage de la fiche. Sans décision, l'endpoint renverra une erreur 500 sur violation de contrainte.",
+      "remedy": "Choisir et documenter le comportement de suppression d'une Personne et d'une Occasion qui portent des Cibles (par exemple refus explicite 409 avec proposition d'archiver, ou suppression assumée de l'historique après confirmation), avec le test correspondant."
+    },
+    {
+      "id": "R3-3",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": "ce qui arrête la création de nouvelles Cibles",
+      "problem": "Passer un lien Occasion_Personne à inactif n'arrête que la création de nouvelles Cibles. Une Cible déjà créée pour une échéance à venir (par exemple Noël de cette année) reste active : elle continue d'apparaître dans le récap et peut déclencher une génération IA qui consomme le quota, alors que l'utilisateur vient de retirer la personne de l'occasion. Le document ne traite que les « Cibles passées ».",
+      "remedy": "Préciser le sort des Cibles futures d'un lien inactif : exclues du récap et de la génération automatique (par filtre sur Occasion_Personne.actif), ou supprimées si elles n'ont aucun Cadeau OFFERT ; ajouter le cas au test de M2."
+    },
+    {
+      "id": "R3-4",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": "retirer la personne de l'occasion le passe à faux",
+      "problem": "Le document ne dit pas ce qui se passe quand l'utilisateur rajoute à l'occasion une personne dont le lien est inactif : réactivation du lien existant (qui retrouve son historique) ou création d'un second lien, ce qu'une unicité (occasion, personne) interdirait.",
+      "remedy": "Préciser que rajouter la personne réactive le lien existant (actif = vrai)."
+    },
+    {
+      "id": "R3-5",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": "Au démarrage, si aucun Utilisateur n'a cet email",
+      "problem": "La création au démarrage ne couvre que l'email absent. Si `OPERATEUR_EMAIL` change alors qu'un opérateur existe, la création d'un second Utilisateur opérateur viole l'index unique partiel et le démarrage échoue ; si l'email existe déjà sur un compte non opérateur, l'indicateur n'est pas posé et le pied de page de M5 n'est envoyé à personne.",
+      "remedy": "Définir le rapprochement au démarrage : l'Utilisateur dont l'email vaut `OPERATEUR_EMAIL` reçoit opérateur = vrai et tout autre le perd, dans une même transaction, ou bien démarrage refusé avec un message clair."
+    },
+    {
+      "id": "R3-6",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": "**créer** un compte (Utilisateur + Identité `EMAIL`)",
+      "problem": "Les endpoints d'administration ne précisent ni comment un compte est désigné (id ou email), ni la réponse à la création d'un email déjà existant (409 attendu), ni leur exemption de la protection CSRF par cookie de M3, nécessaire pour un appel `curl` authentifié par jeton.",
+      "remedy": "Indiquer la désignation du compte, la réponse 409 pour un email existant, et que `/internal/**` est exempté du CSRF et authentifié uniquement par jeton."
+    },
+    {
+      "id": "R3-7",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-5 : le message de quota de M6 écrit toujours la valeur 10 en dur alors que la limite est une « valeur de départ, à ajuster ».",
+      "remedy": "Afficher la limite à partir du réglage (« Limite de {n} générations atteinte aujourd'hui… »)."
+    },
+    {
+      "id": "R3-8",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-6 : M6 ne décrit toujours le quota atteint que côté interface ; le refus côté serveur de l'endpoint de génération n'est pas indiqué.",
+      "remedy": "Préciser que l'endpoint vérifie et incrémente le compteur de façon atomique et répond 429 quand la limite est atteinte."
+    },
+    {
+      "id": "R3-9",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-7 : l'étape 5 parle d'un « test d'étanchéité complet » sans que l'étape 2 dise quelle part du test de M2 est faite avant le 7 février.",
+      "remedy": "Indiquer à l'étape 2 la part du test de M2 incluse (ou aucune) et ce que « complet » ajoute à l'étape 5."
+    },
+    {
+      "id": "R3-10",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-8 : les limites de demandes de lien restent reportées à l'étape 5 alors que l'application est publique dès le 7 février ; un envoi illimité de mails vers l'adresse de l'opérateur peut épuiser le quota SMTP et bloquer le récap. Ce risque n'est ni accepté ni traité.",
+      "remedy": "Accepter explicitement ce risque jusqu'à l'étape 5, ou garder avant le 7 février une limite minimale par email."
+    },
+    {
+      "id": "R3-11",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-9 : M6 ne dit pas si la règle « jamais de Génération » remplace ou complète la règle d'origine (Cibles sans idée IDÉE), ni si un appel IA en échec enregistre une Génération.",
+      "remedy": "Préciser que les deux conditions s'appliquent et qu'une Génération n'est enregistrée que pour un lot réussi."
+    },
+    {
+      "id": "R3-12",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-10 : la page de M7 ne cite toujours que le fournisseur IA, pas l'hébergeur ni le fournisseur SMTP.",
+      "remedy": "Lister dans M7 tous les tiers qui reçoivent des données (hébergeur, fournisseur SMTP, fournisseur IA) avec ce que chacun reçoit."
+    },
+    {
+      "id": "R3-13",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-11 : la limite de 20 demandes par IP et par heure (M3) ne précise pas la source de l'IP derrière le proxy Scaleway.",
+      "remedy": "Préciser la source d'IP (dernier saut ajouté par la plateforme) et la configuration Spring correspondante."
+    },
+    {
+      "id": "R3-14",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-12 : la session de 30 jours glissants (M3) ne précise pas le Max-Age du cookie, cookie de session de navigateur par défaut.",
+      "remedy": "Régler la durée d'inactivité de la session et le Max-Age du cookie sur 30 jours."
+    },
+    {
+      "id": "R3-15",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-13 : le cache AOT de M8 exige Java 25 ou plus, sans version de JDK fixée à l'étape 1.",
+      "remedy": "Fixer un JDK 25 (LTS) à l'étape 1, ou prévoir la montée de version dans le traitement du démarrage à froid."
+    },
+    {
+      "id": "R3-16",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-14 : l'approche B affirme toujours sans source ni date que Keycloak managé à bas prix n'existe que sur infrastructure AWS.",
+      "remedy": "Atténuer (« aucune offre trouvée hors AWS lors de la recherche du 2026-12-20 ») ou citer la source."
+    },
+    {
+      "id": "R3-17",
+      "dimension": "consistency",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-15 : la prémisse 3 parle toujours d'un « standard d'authentification », alors que le lien magique n'en est pas un.",
+      "remedy": "Reformuler la prémisse 3 : le modèle d'identité est indépendant du fournisseur, et OIDC s'y ajoutera sans migration."
+    },
+    {
+      "id": "R3-18",
+      "dimension": "consistency",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-16 : `docs/designs/suivi-cadeaux-plan-de-tests.md` n'est toujours pas signalé comme à mettre à jour (login par mot de passe, blocage après 5 échecs).",
+      "remedy": "Indiquer que le plan de tests doit être mis à jour (lien magique, limites, étanchéité, récap par utilisateur, endpoints d'administration de M4, bornes de M6, retrait d'une personne d'une occasion)."
+    },
+    {
+      "id": "R3-19",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-17 : M1 et M2 ne listent toujours ni la table des jetons ni les compteurs de M3, et la duplication de l'email entre Utilisateur.email et le sujet de l'Identité EMAIL reste sans règle de changement d'adresse.",
+      "remedy": "Lister ces tables dans le modèle et préciser qu'un changement d'email met à jour les deux (ou que l'Identité EMAIL lit l'email de l'Utilisateur)."
+    },
+    {
+      "id": "R3-20",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-18 : l'envoi SMTP synchrone pour un email connu crée une différence de temps de réponse qui révèle quels emails ont un compte.",
+      "remedy": "Préciser que l'envoi ne retarde pas la réponse de façon mesurable, ou accepter explicitement ce risque."
+    },
+    {
+      "id": "R3-21",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R2-19 : le dimanche, pré-génération (10 min + 60 s = 11 min) puis quatre envois SMTP, désormais séquencés avec celui de l'opérateur en dernier, doivent tenir dans les 15 min de délai de requête, soit 4 min restantes, sans délai d'expiration SMTP fixé.",
+      "remedy": "Fixer un délai d'expiration SMTP (par exemple 30 s par mail, soit 2 min pour quatre) ou réserver le temps d'envoi avant l'échéance de pré-génération."
+    },
+    {
+      "id": "R3-22",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": "elles sont exclues du test d'étanchéité de M2",
+      "problem": "Persistant de R2-20 : M4 exclut désormais les routes d'administration du test de M2, mais la liste d'exclusion reste incomplète et non centralisée dans M2 (demande et confirmation du lien magique, `/internal/jobs/weekly-digest`, page de confidentialité).",
+      "remedy": "Prévoir dans M2 une liste d'exclusion explicite et revue, limitée aux routes sans ressource d'utilisateur."
+    }
+  ],
+  "prior": [
+    {
+      "id": "R2-1",
+      "status": "resolved",
+      "evidence": "M2 « Retirer une personne d'une occasion ne détruit pas son historique » : ON DELETE RESTRICT sur Cible → Occasion_Personne, booléen actif, Cadeaux OFFERT conservés dans l'historique et les exclusions, test associé. Les conséquences de ce choix sont de nouveaux constats (R3-1, R3-2, R3-3).",
+      "current_id": null
+    },
+    {
+      "id": "R2-2",
+      "status": "resolved",
+      "evidence": "M1 ajoute le booléen opérateur (index unique partiel), M4 le pose via `OPERATEUR_EMAIL`, et M5 réserve le pied de page au seul utilisateur opérateur.",
+      "current_id": null
+    },
+    {
+      "id": "R2-3",
+      "status": "resolved",
+      "evidence": "M5 : le mail de l'opérateur est envoyé en dernier, après les autres, et le pied de page affiche « N envoyés, M en échec, K en cours ».",
+      "current_id": null
+    },
+    {
+      "id": "R2-4",
+      "status": "resolved",
+      "evidence": "M4 : compte opérateur créé au démarrage (étape 2), opérations de compte exposées en endpoints HTTP `/internal/admin/comptes` protégés par un jeton distinct en comparaison en temps constant (étape 5) ; tableau des Next Steps et M11 mis à jour.",
+      "current_id": null
+    },
+    {
+      "id": "R2-5",
+      "status": "persisting",
+      "evidence": "M6 « Quota atteint » garde « Limite de 10 générations ».",
+      "current_id": "R3-7"
+    },
+    {
+      "id": "R2-6",
+      "status": "persisting",
+      "evidence": "M6 ne décrit toujours aucun refus côté serveur.",
+      "current_id": "R3-8"
+    },
+    {
+      "id": "R2-7",
+      "status": "persisting",
+      "evidence": "L'étape 2 ne mentionne toujours aucune part du test de M2.",
+      "current_id": "R3-9"
+    },
+    {
+      "id": "R2-8",
+      "status": "persisting",
+      "evidence": "Les limites de M3 restent à l'étape 5 sans acceptation du risque.",
+      "current_id": "R3-10"
+    },
+    {
+      "id": "R2-9",
+      "status": "persisting",
+      "evidence": "M6 « Génération automatique » inchangée sur ces deux points.",
+      "current_id": "R3-11"
+    },
+    {
+      "id": "R2-10",
+      "status": "persisting",
+      "evidence": "M7 inchangée : seul le fournisseur IA est cité.",
+      "current_id": "R3-12"
+    },
+    {
+      "id": "R2-11",
+      "status": "persisting",
+      "evidence": "M3 garde « 20 par adresse IP et par heure » sans source d'IP.",
+      "current_id": "R3-13"
+    },
+    {
+      "id": "R2-12",
+      "status": "persisting",
+      "evidence": "M3 garde « 30 jours glissants » sans Max-Age du cookie.",
+      "current_id": "R3-14"
+    },
+    {
+      "id": "R2-13",
+      "status": "persisting",
+      "evidence": "M8 cite toujours le cache AOT (Java 25+) sans JDK fixé à l'étape 1.",
+      "current_id": "R3-15"
+    },
+    {
+      "id": "R2-14",
+      "status": "persisting",
+      "evidence": "Approche B inchangée.",
+      "current_id": "R3-16"
+    },
+    {
+      "id": "R2-15",
+      "status": "persisting",
+      "evidence": "Prémisse 3 inchangée.",
+      "current_id": "R3-17"
+    },
+    {
+      "id": "R2-16",
+      "status": "persisting",
+      "evidence": "Aucune mention de la mise à jour de `suivi-cadeaux-plan-de-tests.md`.",
+      "current_id": "R3-18"
+    },
+    {
+      "id": "R2-17",
+      "status": "persisting",
+      "evidence": "M1 ajoute opérateur mais ni table des jetons, ni compteurs de M3, ni règle de changement d'email.",
+      "current_id": "R3-19"
+    },
+    {
+      "id": "R2-18",
+      "status": "persisting",
+      "evidence": "M3 inchangé sur le temps de réponse de la demande de lien.",
+      "current_id": "R3-20"
+    },
+    {
+      "id": "R2-19",
+      "status": "persisting",
+      "evidence": "M5 n'ajoute aucun délai d'expiration SMTP ni réserve de temps.",
+      "current_id": "R3-21"
+    },
+    {
+      "id": "R2-20",
+      "status": "persisting",
+      "evidence": "M4 exclut ses propres routes, mais M2 n'a toujours pas de liste d'exclusion couvrant lien magique, job et page de confidentialité.",
+      "current_id": "R3-22"
+    }
+  ]
+}

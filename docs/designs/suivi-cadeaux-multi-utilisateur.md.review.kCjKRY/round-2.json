@@ -1,0 +1,199 @@
+{
+  "version": 2,
+  "round": 2,
+  "document": "/home/user/idees/docs/designs/suivi-cadeaux-multi-utilisateur.md",
+  "quality_score": 7,
+  "dimensions": {
+    "completeness": "ISSUES",
+    "consistency": "ISSUES",
+    "clarity": "ISSUES",
+    "scope": "PASS",
+    "feasibility": "ISSUES"
+  },
+  "findings": [
+    {
+      "id": "R2-1",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": "la Cible référence **Occasion_Personne** (et non plus Occasion et Personne séparément)",
+      "problem": "Le nouveau chemin de propriété rend Cible, Cadeau et Génération dépendants de la ligne Occasion_Personne. Dans le plan d'origine, retirer une personne d'une occasion (supprimer le lien Occasion_Personne) laissait intactes les Cibles passées et leurs Cadeaux OFFERT, qui alimentent l'historique de la personne et donc les exclusions envoyées à l'IA. Avec la clé étrangère vers Occasion_Personne, cette suppression doit soit cascader (perte de l'historique et des exclusions), soit être refusée, soit devenir un retrait logique ; le document ne choisit pas.",
+      "remedy": "Décider le sort d'un lien Occasion_Personne qui porte des Cibles : par exemple suppression refusée (ON DELETE RESTRICT) et lien marqué inactif pour sortir la personne de l'occasion sans perdre l'historique, ou cascade assumée avec avertissement. L'indiquer dans M2 avec le test correspondant."
+    },
+    {
+      "id": "R2-2",
+      "dimension": "clarity",
+      "severity": "blocking",
+      "changed_text": "Le mail du propriétaire contient donc en pied de page l'état des Récaps des autres utilisateurs",
+      "problem": "Le pied de page opérateur suppose que le job sait quel utilisateur est le propriétaire, mais le modèle de M1 (Utilisateur : id, email, nom affiché, actif, créé_le) n'a ni rôle ni indicateur, et aucune variable de configuration ne désigne ce compte. Le comportement « mail du propriétaire » n'est donc pas implémentable tel qu'écrit, et un invité pourrait recevoir l'état des Récaps des autres, ce qui contredirait la prémisse 1.",
+      "remedy": "Désigner le compte opérateur explicitement (par exemple une variable de configuration contenant son email, ou un booléen `operateur` sur Utilisateur posé par la commande de création de M4) et préciser que seul ce compte reçoit le pied de page."
+    },
+    {
+      "id": "R2-3",
+      "dimension": "completeness",
+      "severity": "blocking",
+      "changed_text": "l'état des Récaps des autres utilisateurs de la semaine (« 3 envoyés, 0 en échec »)",
+      "problem": "Le pied de page ne reflète l'état des autres Récaps que si le mail du propriétaire part après eux. M5 ne fixe pas l'ordre d'envoi : si le propriétaire est traité en premier, son pied de page indique « 0 envoyés » ou des Récaps encore EN_COURS, et l'échec SMTP d'un invité survenant ensuite reste invisible pour l'opérateur, ce que ce mécanisme devait justement corriger.",
+      "remedy": "Préciser que le mail du propriétaire est envoyé en dernier dans l'exécution du dimanche, après les envois des autres utilisateurs, et définir ce qu'affiche le pied de page pour un Récap encore EN_COURS (par exemple « 1 en cours »)."
+    },
+    {
+      "id": "R2-4",
+      "dimension": "feasibility",
+      "severity": "blocking",
+      "changed_text": "Trois commandes documentées (tâches Spring lancées par l'opérateur), jamais de SQL à la main",
+      "problem": "Les commandes de M4 (dont la création du compte du propriétaire, nécessaire dès l'étape 2) sont des « tâches Spring lancées par l'opérateur », mais l'application tourne sur Scaleway Serverless Containers, qui n'exécute qu'un serveur HTTP. Le document ne dit pas où ni comment ces tâches s'exécutent contre la base de production : lancement local du jar avec accès réseau et identifiants de la base managée, job serverless avec la même image et un profil dédié, ou endpoint interne protégé. Chaque option a un coût d'infrastructure et de sécurité différent (ouverture de la base, gestion des secrets).",
+      "remedy": "Choisir et documenter le mode d'exécution des commandes de M4 (par exemple un job Scaleway lancé avec la même image et un profil `admin`, ou un endpoint interne protégé par le jeton interne du cron), avec l'accès réseau et les secrets nécessaires, et l'inclure dans l'étape 2."
+    },
+    {
+      "id": "R2-5",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": "Limite de 10 générations atteinte aujourd'hui, réessaie demain",
+      "problem": "Le message de quota écrit la valeur 10 en dur alors que la limite est une « valeur de départ, à ajuster ».",
+      "remedy": "Afficher la limite à partir du réglage (« Limite de {n} générations atteinte aujourd'hui… »)."
+    },
+    {
+      "id": "R2-6",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": "le bouton « Générer » est désactivé avec le message",
+      "problem": "M6 ne décrit le quota atteint que côté interface (bouton désactivé). Le refus côté serveur (code de réponse de l'endpoint de génération quand le compteur est atteint) n'est pas indiqué, alors qu'un bouton désactivé n'empêche pas un appel direct à l'API.",
+      "remedy": "Préciser que l'endpoint de génération vérifie et incrémente le compteur de façon atomique et répond par exemple 429 quand la limite est atteinte."
+    },
+    {
+      "id": "R2-7",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": "test d'étanchéité complet (M2)",
+      "problem": "L'étape 5 place le « test d'étanchéité complet » après le 7 février, ce qui suppose une version partielle avant, mais l'étape 2 ne mentionne aucun test d'étanchéité. On ne sait pas ce qui est testé avant le 7 février (par exemple les clés composites seules).",
+      "remedy": "Indiquer à l'étape 2 la part du test de M2 incluse (ou dire explicitement qu'aucune ne l'est) et ce que « complet » ajoute à l'étape 5."
+    },
+    {
+      "id": "R2-8",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": "limites de demandes de lien (M3)",
+      "problem": "Les limites de demandes de lien sont reportées après le 7 février alors que l'application est publique dès cette date. N'importe qui peut alors déclencher un nombre illimité de mails vers l'adresse du propriétaire, ce qui peut épuiser le quota du fournisseur SMTP et bloquer le récap. Le risque est faible pour un seul compte mais n'est pas mentionné.",
+      "remedy": "Accepter explicitement ce risque jusqu'à l'étape 5, ou garder avant le 7 février une limite minimale par email (5 par heure)."
+    },
+    {
+      "id": "R2-9",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": "le job ne génère automatiquement que pour une Cible qui n'a **jamais** eu de Génération",
+      "problem": "La nouvelle règle ne dit pas si elle remplace ou complète la règle d'origine « suggestions générées seulement pour les Cibles sans idée IDÉE », ni si un appel IA en échec (réponse invalide après réessai, API indisponible) enregistre une Génération. Selon la réponse, une Cible en échec est soit réessayée chaque jour (dans le plafond de 10), soit jamais réessayée automatiquement.",
+      "remedy": "Préciser que les deux conditions s'appliquent, et qu'une Génération n'est enregistrée que pour un lot réussi (donc qu'un échec est réessayé au passage suivant, dans le plafond)."
+    },
+    {
+      "id": "R2-10",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-8 : la page de M7 ne cite toujours que le fournisseur IA, alors que l'hébergeur (Scaleway, base et conteneur) et le fournisseur SMTP (récap avec noms et historique, liens de connexion) reçoivent aussi des données.",
+      "remedy": "Lister dans M7 tous les tiers qui reçoivent des données (hébergeur, fournisseur SMTP, fournisseur IA) avec ce que chacun reçoit."
+    },
+    {
+      "id": "R2-11",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-13 : la limite de 20 demandes par adresse IP et par heure (M3) ne précise pas la source de l'IP derrière le proxy de Scaleway Serverless Containers (IP du proxy partagée, ou X-Forwarded-For forgeable).",
+      "remedy": "Préciser la source d'IP (dernier saut ajouté par la plateforme) et la configuration Spring correspondante."
+    },
+    {
+      "id": "R2-12",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-14 : M3 fixe une session de 30 jours glissants sans préciser la durée de vie du cookie ; par défaut le cookie de Spring Session est un cookie de session de navigateur, perdu à la fermeture.",
+      "remedy": "Préciser que la durée d'inactivité de la session et le Max-Age du cookie sont tous deux réglés sur 30 jours."
+    },
+    {
+      "id": "R2-13",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-15 : le cache AOT de la JVM (M8) exige Java 25 ou plus, mais aucune version de JDK n'est fixée pour l'étape 1.",
+      "remedy": "Fixer un JDK 25 (LTS) à l'étape 1, ou prévoir la montée de version dans le traitement du démarrage à froid."
+    },
+    {
+      "id": "R2-14",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-16 : l'approche B affirme toujours sans source ni date que « Keycloak managé à bas prix n'existe que sur infrastructure AWS ».",
+      "remedy": "Atténuer (« aucune offre trouvée hors AWS lors de la recherche du 2026-12-20 ») ou citer la source."
+    },
+    {
+      "id": "R2-15",
+      "dimension": "consistency",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-17 : la prémisse 3 parle toujours d'un « standard d'authentification », alors que le MVP utilise le lien magique de Spring Security, qui n'en est pas un ; la décision réelle est un modèle d'identité indépendant du fournisseur (M1).",
+      "remedy": "Reformuler la prémisse 3 : le modèle d'identité est indépendant du fournisseur, et OIDC s'y ajoutera sans migration."
+    },
+    {
+      "id": "R2-16",
+      "dimension": "consistency",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-18 : `docs/designs/suivi-cadeaux-plan-de-tests.md` décrit encore `/login` pour l'utilisateur unique et le blocage après 5 tentatives, que M3 remplace ; ce document ne demande pas sa mise à jour.",
+      "remedy": "Indiquer que le plan de tests doit être mis à jour (lien magique, limites, étanchéité, récap par utilisateur, commandes de M4, bornes de M6)."
+    },
+    {
+      "id": "R2-17",
+      "dimension": "completeness",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-19 : M6 ajoute la table quota, mais M1 et M2 ne listent toujours ni la table des jetons à usage unique ni les compteurs de limite de M3, et la duplication de l'email entre Utilisateur.email et le sujet de l'Identité EMAIL reste sans règle de changement d'adresse (qui affecte aussi l'index de nom de principal utilisé par M4).",
+      "remedy": "Lister ces tables dans le modèle et préciser qu'un changement d'email met à jour les deux (ou que l'Identité EMAIL lit l'email de l'Utilisateur)."
+    },
+    {
+      "id": "R2-18",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-20 : un envoi SMTP synchrone pour un email connu crée une différence de temps de réponse qui révèle quels emails ont un compte, malgré la réponse identique de M3.",
+      "remedy": "Préciser que l'envoi ne retarde pas la réponse de façon mesurable, ou accepter explicitement ce risque pour quatre comptes."
+    },
+    {
+      "id": "R2-19",
+      "dimension": "feasibility",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-21 : le dimanche, pré-génération (10 min + jusqu'à 60 s pour le dernier appel = 11 min) puis quatre envois SMTP doivent tenir dans le délai de requête de 15 min, soit 4 min restantes, sans délai d'expiration SMTP fixé.",
+      "remedy": "Fixer un délai d'expiration SMTP (par exemple 30 s par mail, soit 2 min pour quatre) ou réserver le temps d'envoi avant l'échéance de pré-génération."
+    },
+    {
+      "id": "R2-20",
+      "dimension": "clarity",
+      "severity": "minor",
+      "changed_text": null,
+      "problem": "Persistant de R1-22 : le test de couverture des routes de M2 n'a toujours pas de liste d'exclusion pour les routes sans ressource d'utilisateur (demande et confirmation du lien magique, `/internal/jobs/weekly-digest`, page de confidentialité).",
+      "remedy": "Prévoir dans M2 une liste d'exclusion explicite et revue, limitée aux routes sans ressource d'utilisateur."
+    }
+  ],
+  "prior": [
+    {"id": "R1-1", "status": "resolved", "evidence": "M6 « Génération automatique (job) » : génération automatique seulement pour une Cible sans aucune Génération, écarter les idées ne relance rien (ligne « suggestions indisponibles, [générer] »), et plafond de 10 générations automatiques par utilisateur et par jour.", "current_id": null},
+    {"id": "R1-2", "status": "resolved", "evidence": "M4 « Désactiver » : suppression des sessions Spring Session par l'index du nom de principal et des jetons en attente, plus vérification de `actif` à chaque requête authentifiée.", "current_id": null},
+    {"id": "R1-3", "status": "resolved", "evidence": "M2 « Test obligatoire » sur deux utilisateurs couvre désormais les endpoints de liste (point 2) et les identifiants étrangers dans le corps des écritures (point 3).", "current_id": null},
+    {"id": "R1-4", "status": "resolved", "evidence": "M2 « Chemin de propriété unique » : Cible référence Occasion_Personne, unicité (occasion_personne, année), Cadeau et Génération référencent la Cible. La conséquence sur la suppression d'un lien est un nouveau constat (R2-1).", "current_id": null},
+    {"id": "R1-5", "status": "resolved", "evidence": "M5 « Réponse du job » (502 dès qu'un Récap est en ÉCHEC) et « Visibilité pour l'opérateur » (pied de page du mail du propriétaire). Les lacunes de ce pied de page sont de nouveaux constats (R2-2, R2-3).", "current_id": null},
+    {"id": "R1-6", "status": "resolved", "evidence": "M4 « Supprimer » : suppression en cascade de toutes les données, sessions, jetons et compteurs ; persistance dans les sauvegardes jusqu'à la rétention, indiquée en M7 ; condition 5 de M11 et étape 5.", "current_id": null},
+    {"id": "R1-7", "status": "resolved", "evidence": "M7 précise que seul le champ nom n'est jamais envoyé, que notes et libellés partent tels quels, et reprend l'avertissement de D7.", "current_id": null},
+    {"id": "R1-8", "status": "persisting", "evidence": "M7 ne liste toujours que le fournisseur IA ; hébergeur et fournisseur SMTP absents.", "current_id": "R2-10"},
+    {"id": "R1-9", "status": "resolved", "evidence": "M3 : URL du lien issue d'une variable de configuration, jamais des en-têtes Host ou X-Forwarded-Host, avec test d'un Host modifié.", "current_id": null},
+    {"id": "R1-10", "status": "resolved", "evidence": "M4 « Créer » disponible dès l'étape 2 pour le compte du propriétaire ; tableau des Next Steps, étape 2.", "current_id": null},
+    {"id": "R1-11", "status": "resolved", "evidence": "Next Steps : estimation par étape 7 + 8 + 5 + 6 = 26 h comparée au budget 7 × 3 à 4 h = 21 à 28 h ; éléments reportés après le 7 février listés (étape 5) et règle de repli si l'étape 2 dépasse 10 h.", "current_id": null},
+    {"id": "R1-12", "status": "resolved", "evidence": "M6 : compteurs en base, journée Europe/Paris, chaque demande compte réessai inclus, lien du mail soumis au même quota, message affiché quand le quota est atteint.", "current_id": null},
+    {"id": "R1-13", "status": "persisting", "evidence": "M3 garde « 20 par adresse IP et par heure » sans source d'IP.", "current_id": "R2-11"},
+    {"id": "R1-14", "status": "persisting", "evidence": "M3 garde « 30 jours glissants » sans Max-Age du cookie.", "current_id": "R2-12"},
+    {"id": "R1-15", "status": "persisting", "evidence": "M8 cite toujours le cache AOT (Java 25+) sans version de JDK fixée à l'étape 1.", "current_id": "R2-13"},
+    {"id": "R1-16", "status": "persisting", "evidence": "Approche B inchangée : affirmation exclusive sur Keycloak managé sans source.", "current_id": "R2-14"},
+    {"id": "R1-17", "status": "persisting", "evidence": "Prémisse 3 inchangée (« standard d'authentification »).", "current_id": "R2-15"},
+    {"id": "R1-18", "status": "persisting", "evidence": "Aucune mention de la mise à jour de `suivi-cadeaux-plan-de-tests.md`.", "current_id": "R2-16"},
+    {"id": "R1-19", "status": "persisting", "evidence": "Table quota ajoutée en M6, mais table des jetons, compteurs de M3 et règle de changement d'email toujours absents de M1/M2.", "current_id": "R2-17"},
+    {"id": "R1-20", "status": "persisting", "evidence": "M3 inchangé sur le temps de réponse de la demande de lien.", "current_id": "R2-18"},
+    {"id": "R1-21", "status": "persisting", "evidence": "M5 n'ajoute aucun délai d'expiration SMTP ni réserve de temps d'envoi.", "current_id": "R2-19"},
+    {"id": "R1-22", "status": "persisting", "evidence": "Le test de M2 a été étendu mais n'a toujours pas de liste d'exclusion des routes sans ressource.", "current_id": "R2-20"}
+  ]
+}
