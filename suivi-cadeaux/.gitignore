@@ -1,0 +1,13 @@
+target/
+frontend/node_modules/
+frontend/.angular/
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
+infra/backend.hcl
+infra/bootstrap/.terraform/
+infra/bootstrap/*.tfstate
+infra/bootstrap/*.tfstate.*
+infra/*.tfplan
+infra/bootstrap/terraform.tfvars

@@ -1,0 +1,9 @@
+# Copier en terraform.tfvars (gitignoré). Aucune valeur secrète ici : les secrets
+# (clés Scaleway, SMTP, phrase de passe de l'état) sont injectés par tofu.sh depuis KeePass.
+project_id         = "00000000-0000-0000-0000-000000000000"
+registry_namespace = "suivi-cadeaux-CHANGER" # unique dans la région
+image_tag          = "SHA_DU_COMMIT"
+
+smtp_host = "smtp.tem.scw.cloud" # ou tout autre fournisseur SMTP
+mail_from = "cadeaux@mon-domaine.fr"
+mail_to   = "moi@exemple.fr"
