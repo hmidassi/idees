@@ -1,0 +1,2 @@
+# Copier en backend.hcl (gitignoré), puis : ./tofu.sh init -backend-config=backend.hcl
+bucket = "suivi-cadeaux-etat-CHANGER"

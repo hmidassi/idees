@@ -38,7 +38,10 @@ resource "scaleway_vpc_private_network" "base" {
 
 # --- PostgreSQL managé (privé, TLS imposé côté client) -------------------------
 
-resource "random_password" "db_admin" {
+# Mot de passe admin : l'application n'en a pas besoin. Généré de façon éphémère et envoyé
+# en écriture seule, il n'est stocké nulle part (ni état, ni plan). Pour s'en servir un
+# jour : le réinitialiser dans la console Scaleway.
+ephemeral "random_password" "db_admin" {
   length           = 32
   min_upper        = 2
   min_lower        = 2
@@ -47,6 +50,8 @@ resource "random_password" "db_admin" {
   override_special = "-_!%"
 }
 
+# Mot de passe applicatif : il doit rester dans l'état, car le conteneur le reçoit en
+# variable secrète (argument non write-only). L'état est donc chiffré (versions.tf).
 resource "random_password" "db_app" {
   length           = 32
   min_upper        = 2
@@ -69,8 +74,9 @@ resource "scaleway_rdb_instance" "main" {
     pn_id       = scaleway_vpc_private_network.base.id
     enable_ipam = true
   }
-  user_name = "admin_cadeaux"
-  password  = random_password.db_admin.result
+  user_name           = "admin_cadeaux"
+  password_wo         = ephemeral.random_password.db_admin.result
+  password_wo_version = 1
 }
 
 resource "scaleway_rdb_database" "main" {

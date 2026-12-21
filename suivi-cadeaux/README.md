@@ -63,29 +63,59 @@ curl -X POST -H "X-Job-Token: $JOB_TOKEN" http://localhost:8080/internal/jobs/we
 
 ## Déployer sur Scaleway (première fois)
 
-Prérequis : OpenTofu ≥ 1.10, un projet Scaleway, une clé API (`SCW_ACCESS_KEY`,
-`SCW_SECRET_KEY`, `SCW_DEFAULT_PROJECT_ID` exportées), un fournisseur SMTP avec un domaine
-expéditeur vérifié (Scaleway Transactional Email ou autre).
+### Où sont les secrets
 
-1. `cd infra && cp terraform.tfvars.example terraform.tfvars`, puis compléter.
-2. `tofu init`, puis committer le `.terraform.lock.hcl` généré.
-3. Créer d'abord le registre (le conteneur a besoin d'une image pour exister) :
-   `tofu apply -target=scaleway_registry_namespace.main`
-4. Pousser une image, au choix :
+| Secret | Source de vérité | Côté Scaleway | État OpenTofu |
+|---|---|---|---|
+| Clés API Scaleway | KeePass | — | jamais |
+| Identifiants SMTP | KeePass | variable secrète du conteneur | chiffré |
+| Phrase de passe de l'état | KeePass | — | jamais |
+| Mot de passe applicatif de la base | généré par OpenTofu | variable secrète du conteneur | chiffré |
+| Jeton du job | généré par OpenTofu | variable secrète + en-tête du trigger CRON (lisible par qui a accès au projet) | chiffré |
+| Mot de passe admin de la base | éphémère, en écriture seule | base seulement | jamais |
+
+L'état est chiffré côté client (AES-GCM, clé dérivée par PBKDF2) avant d'être envoyé dans
+un bucket Object Storage versionné. Scaleway Secret Manager n'est pas utilisé : les
+variables secrètes des conteneurs ne s'y raccordent pas, la valeur finirait de toute façon
+dans l'état.
+
+### Prérequis
+
+- OpenTofu ≥ 1.11 et KeePassXC (`keepassxc-cli`).
+- Un projet Scaleway, une clé API, un fournisseur SMTP avec domaine expéditeur vérifié.
+- Dans la base KeePass, un groupe `suivi-cadeaux` avec trois entrées :
+  `scaleway-api` (UserName = access key, Password = secret key), `smtp` (identifiant et mot
+  de passe SMTP) et `tofu-etat` (Password = phrase de passe d'au moins 32 caractères, à
+  générer). **Perdre cette phrase de passe, c'est perdre l'état.**
+- `export KEEPASS_DB=/chemin/vers/base.kdbx` (et `KEEPASS_KEYFILE` si besoin). Chaque appel
+  à `./tofu.sh` demande le mot de passe KeePass une fois.
+
+### Étapes (dans `infra/`)
+
+1. `cp terraform.tfvars.example terraform.tfvars` puis compléter (aucun secret dedans), et
+   copier `project_id` dans `bootstrap/terraform.tfvars` avec `bucket = "<nom unique>"`.
+2. Bucket d'état : `./tofu.sh -chdir=bootstrap init && ./tofu.sh -chdir=bootstrap apply`.
+3. `cp backend.hcl.example backend.hcl` (nom du bucket), puis
+   `./tofu.sh init -backend-config=backend.hcl` et committer le `.terraform.lock.hcl` généré.
+4. Créer d'abord le registre (le conteneur a besoin d'une image pour exister) :
+   `./tofu.sh apply -target=scaleway_registry_namespace.main`
+5. Pousser une image, au choix :
    - par la CI : définir dans GitHub le secret `SCW_SECRET_KEY` et la variable
      `SCW_REGISTRY_NAMESPACE`, puis pousser sur `main` ; l'image est taguée avec le SHA ;
-   - à la main : `docker login rg.fr-par.scw.cloud -u nologin -p "$SCW_SECRET_KEY"`, puis
+   - à la main : `docker login rg.fr-par.scw.cloud -u nologin`, puis
      `docker build -t rg.fr-par.scw.cloud/<namespace>/suivi-cadeaux:<tag> . && docker push …`.
-5. Mettre `image_tag` à ce tag, puis `tofu apply`.
-6. Vérifier :
+6. Mettre `image_tag` à ce tag, puis `./tofu.sh apply`.
+7. Vérifier :
    ```bash
-   curl -X POST -H "X-Job-Token: $(tofu output -raw job_token)" \
-     "$(tofu output -raw url_application)/internal/jobs/weekly-digest"
+   ./tofu.sh output -raw url_application   # puis, avec le jeton :
+   ./tofu.sh output -raw job_token
+   curl -X POST -H "X-Job-Token: <jeton>" "<url>/internal/jobs/weekly-digest"
    ```
    Un mail « [suivi-cadeaux] ping » doit arriver. Le lendemain à 7 h (Europe/Paris), le
    trigger CRON doit en envoyer un autre sans intervention.
 
-Déploiements suivants : `tofu apply -var image_tag=<sha>`.
+Déploiements suivants : `./tofu.sh apply -var image_tag=<sha>`.
+Rotation du jeton du job : `./tofu.sh apply -replace=random_password.job_token`.
 
 ## Limites connues de T1
 
@@ -94,8 +124,10 @@ Déploiements suivants : `tofu apply -var image_tag=<sha>`.
   transitoires). `sslmode=require` chiffre sans vérifier le certificat, ce qui reste
   acceptable à l'intérieur du VPC. Conséquence : pas d'accès direct depuis ton poste ;
   pour inspecter la base, passer par un bastion ou ouvrir temporairement l'exposition.
-- **État OpenTofu local** : il contient les mots de passe et le jeton. Ne jamais le committer ;
-  passer à un backend S3 (Object Storage Scaleway) si la CI doit déployer.
+- **Jeton du job lisible dans le trigger CRON** par toute personne ayant accès au projet
+  Scaleway : acceptable tant que tu y es seul ; rotation par `-replace` (ci-dessus).
+- **Script `tofu.sh` écrit pour KeePassXC** : avec KeePass 2 (Windows), il faut l'adapter
+  (KPScript) ou migrer la base vers KeePassXC, qui lit le même format `.kdbx`.
 - **UI sans authentification** : elle n'expose encore rien ; le login arrive avec T2.
 - **Mail ping quotidien** : volontaire pendant T1 pour éprouver le cron ; T5 le remplace par
   le récap (envoi le dimanche, D8 et D16).

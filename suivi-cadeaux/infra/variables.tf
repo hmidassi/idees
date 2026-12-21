@@ -1,3 +1,19 @@
+variable "state_passphrase" {
+  description = "Phrase de passe du chiffrement de l'état (stockée dans KeePass, injectée par tofu.sh)."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(var.state_passphrase) >= 32
+    error_message = "La phrase de passe de l'état doit faire au moins 32 caractères."
+  }
+}
+
+variable "project_id" {
+  description = "ID du projet Scaleway (non secret)."
+  type        = string
+}
+
 variable "region" {
   description = "Région Scaleway."
   type        = string

@@ -1003,6 +1003,7 @@ Hypothèse d'effort : ratios par défaut (scaffolding ~100x, features ~30x, test
   - Verify: `docker run` + PostgreSQL + Mailpit sans variable cloud ; mail ping reçu depuis Scaleway
   - Avancement (2026-12-19) : code livré dans `suivi-cadeaux/` (squelette, Dockerfile, compose, `scripts/test-portabilite.sh`, module OpenTofu validé, CI). Reste à faire par le propriétaire : premier `tofu apply` sur Scaleway et réception du mail ping (procédure dans `suivi-cadeaux/README.md`).
   - Décision propriétaire (2026-12-21) : la base n'est plus exposée publiquement ; conteneur et PostgreSQL communiquent par un VPC (amende D12, qui prévoyait un endpoint public en TLS).
+  - Secrets (2026-12-21) : état OpenTofu chiffré côté client (PBKDF2 + AES-GCM) dans un bucket Object Storage versionné ; secrets externes injectés depuis KeePass par `infra/tofu.sh` ; mot de passe admin de la base éphémère en écriture seule. Secret Manager écarté : les variables secrètes des conteneurs serverless n'y sont pas raccordées. Pas de `apply` par la CI.
 - [ ] **T2 (P1, human: ~4h / CC: ~15min)** — sécurité — Spring Session JDBC, blocage après 5 échecs, CSRF cookie
   - Surfaced by: R11 (D11)
   - Files: config de sécurité, migration Flyway des tables de session
