@@ -18,6 +18,10 @@ spring:
       maximum-pool-size: 5
   flyway:
     enabled: true
+    # En réseau privé serverless, la base peut être injoignable quelques secondes après le
+    # démarrage d'une instance : on réessaie au lieu de faire tomber le conteneur.
+    connect-retries: 10
+    connect-retries-interval: 3s
   mail:
     host: ${SMTP_HOST}
     port: ${SMTP_PORT:587}
@@ -46,6 +50,11 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        # Pas de trafic tant que la base ne répond pas ; la vivacité, elle, ne dépend pas de
+        # la base (sinon une coupure réseau ferait redémarrer le conteneur en boucle).
+        readiness:
+          include: readinessState,db
   health:
     # Le contrôle SMTP ouvrirait une connexion à chaque sonde : inutile et coûteux.
     mail:

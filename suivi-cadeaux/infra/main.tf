@@ -14,7 +14,29 @@ resource "scaleway_registry_namespace" "main" {
   is_public = false
 }
 
-# --- PostgreSQL managé (endpoint public, TLS obligatoire côté client) --------
+# --- Réseau privé -------------------------------------------------------------
+# La base n'a aucun endpoint public : seul le conteneur la joint, par le VPC.
+# Deux réseaux privés routés plutôt qu'un seul : Scaleway le recommande pour éviter les
+# erreurs de connexion transitoires (ARP, propagation des routes) au démarrage des
+# instances serverless. Le trafic Internet sortant du conteneur (SMTP, API IA) ne passe
+# pas par le VPC.
+
+# Le routage entre réseaux privés est toujours actif sur les VPC récents.
+resource "scaleway_vpc" "main" {
+  name = var.prefixe
+}
+
+resource "scaleway_vpc_private_network" "conteneur" {
+  name   = "${var.prefixe}-conteneur"
+  vpc_id = scaleway_vpc.main.id
+}
+
+resource "scaleway_vpc_private_network" "base" {
+  name   = "${var.prefixe}-base"
+  vpc_id = scaleway_vpc.main.id
+}
+
+# --- PostgreSQL managé (privé, TLS imposé côté client) -------------------------
 
 resource "random_password" "db_admin" {
   length           = 32
@@ -41,9 +63,14 @@ resource "scaleway_rdb_instance" "main" {
   is_ha_cluster      = false
   disable_backup     = false
   encryption_at_rest = true
-  public_exposition  = true # D12 : endpoint public en TLS (voir README, durcissement)
-  user_name          = "admin_cadeaux"
-  password           = random_password.db_admin.result
+  public_exposition  = false
+
+  private_network {
+    pn_id       = scaleway_vpc_private_network.base.id
+    enable_ipam = true
+  }
+  user_name = "admin_cadeaux"
+  password  = random_password.db_admin.result
 }
 
 resource "scaleway_rdb_database" "main" {
@@ -84,6 +111,8 @@ resource "scaleway_container" "app" {
   port         = 8080
   privacy      = "public" # l'UI sera protégée par login (T2) ; le job par jeton.
 
+  private_network_id = scaleway_vpc_private_network.conteneur.id
+
   cpu_limit          = 1000
   memory_limit_bytes = 1024 * 1024 * 1024
   min_scale          = 0   # scale-to-zero
@@ -93,7 +122,7 @@ resource "scaleway_container" "app" {
   https_connections_only = true
 
   environment_variables = {
-    DB_URL    = "jdbc:postgresql://${scaleway_rdb_instance.main.public_endpoint["hostname"]}:${scaleway_rdb_instance.main.public_endpoint["port"]}/${local.db_name}?sslmode=require"
+    DB_URL    = "jdbc:postgresql://${scaleway_rdb_instance.main.private_network[0].ip}:${scaleway_rdb_instance.main.private_network[0].port}/${local.db_name}?sslmode=require"
     DB_USER   = scaleway_rdb_user.app.name
     SMTP_HOST = var.smtp_host
     SMTP_PORT = tostring(var.smtp_port)

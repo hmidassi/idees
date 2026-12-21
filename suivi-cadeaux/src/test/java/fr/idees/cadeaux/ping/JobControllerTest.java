@@ -99,6 +99,12 @@ class JobControllerTest {
                 HttpRequest.newBuilder(uri("/actuator/health/liveness")).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(sonde.statusCode()).isEqualTo(200);
+
+        HttpResponse<String> pret = http.send(
+                HttpRequest.newBuilder(uri("/actuator/health/readiness")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(pret.statusCode()).isEqualTo(200);
+        assertThat(pret.body()).contains("UP");
     }
 
     private HttpResponse<String> declencher(String jeton) throws Exception {

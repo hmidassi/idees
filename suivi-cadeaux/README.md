@@ -89,10 +89,11 @@ Déploiements suivants : `tofu apply -var image_tag=<sha>`.
 
 ## Limites connues de T1
 
-- **Base exposée publiquement** (D12) : endpoint public, TLS imposé par `sslmode=require`,
-  mot de passe aléatoire de 32 caractères. `require` chiffre mais ne vérifie pas le
-  certificat du serveur. Durcissement possible : réseau privé VPC entre conteneur et base,
-  ou `sslmode=verify-full` avec le certificat de l'instance.
+- **Base privée** : aucun endpoint public, accessible seulement depuis le conteneur via un
+  VPC (deux réseaux privés routés, recommandation Scaleway contre les erreurs de connexion
+  transitoires). `sslmode=require` chiffre sans vérifier le certificat, ce qui reste
+  acceptable à l'intérieur du VPC. Conséquence : pas d'accès direct depuis ton poste ;
+  pour inspecter la base, passer par un bastion ou ouvrir temporairement l'exposition.
 - **État OpenTofu local** : il contient les mots de passe et le jeton. Ne jamais le committer ;
   passer à un backend S3 (Object Storage Scaleway) si la CI doit déployer.
 - **UI sans authentification** : elle n'expose encore rien ; le login arrive avec T2.
