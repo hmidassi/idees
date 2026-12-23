@@ -160,6 +160,8 @@ Inchangé : image OCI construite par GitHub Actions, déployée sur Scaleway Ser
 
 ## Next Steps
 
+> **Révisé le 2026-12-23 (D18 du plan d'origine)** : les fonctionnalités sont construites et testées en local d'abord ; le déploiement Scaleway et la mesure du démarrage à froid (M8) passent de l'étape 1 à une étape 5 « Déploiement », toujours avant le 7 février (point de contrôle le 24 janvier). La limite de 5 demandes par email (T2) rejoint cette étape : elle n'a d'utilité qu'une fois l'appli exposée. L'ancienne étape 5 ci-dessous (« avant invitation ») devient l'étape 6. La liste de tâches consolidée est dans `suivi-cadeaux.md`, section « Liste de tâches consolidée (D18) ». Le tableau ci-dessous reste valable pour le contenu des étapes, pas pour leur ordre.
+
 L'ordre de D10 est conservé. Seul ce qui est coûteux à changer après coup (schéma, mode de connexion) entre avant le 7 février ; ce qui n'est utile qu'avec plusieurs utilisateurs passe après.
 
 | Étape | Contenu | Temps du propriétaire [estimé] |

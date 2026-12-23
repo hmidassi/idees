@@ -140,15 +140,23 @@ Service web personnel. Image OCI construite par GitHub Actions à chaque push su
 
 ## Next Steps
 
-Ordre fixé par D10 : le risque d'hébergement est traité en premier.
+> **Révisé le 2026-12-23 (D18, remplace l'ordre de D10)** : les fonctionnalités d'abord, testées en local (`docker compose` : PostgreSQL + Mailpit) ; le déploiement Scaleway vient ensuite, toujours **avant le 7 février**. L'ordre d'origine (D10) est conservé barré plus bas pour mémoire.
 
-1. **Squelette déployé de bout en bout** : Spring Boot + Angular dans un seul build, Dockerfile, Flyway, `docker compose` local (PostgreSQL + Mailpit) ; test de portabilité ; **déploiement réel** sur Scaleway, première cible (D12) (conteneur + PostgreSQL managé + cron quotidien réel appelant un endpoint factice qui envoie un mail « ping »), via un module OpenTofu.
-2. **Domaine et CRUD** : Personne, Occasion, Occasion_Personne, Cible, Cadeau avec statuts, vue « prochaines occasions » ; authentification (D11).
-3. **`SuggestionPort` + premier adaptateur LLM** : sortie structurée, contexte minimisé (D7) avec exclusions, journal des tokens.
-4. **Job récap** : pré-génération quotidienne bornée (D8), idempotence et reprise (D4, D9), gabarit HTML, SMTP.
-   → **Minimum pour le 7 février 2027 : étapes 1 à 4.**
-5. **Peut glisser après le 7 février** : garde-fou anti-doublon (avertissement), banc d'évaluation (D6).
-6. **Étape C** : hors périmètre de ce plan (D1). Elle fera l'objet d'une conception dédiée une fois l'étape A en service.
+Point de départ : le squelette et la connexion par lien magique de la branche `claude/kind-lovelace-0mnkhu` (squelette T1 + T1 de l'amendement M1/M3). Le travail d'infrastructure de `claude/vibrant-knuth-cwzdk1` (base privée en VPC, état OpenTofu chiffré, secrets KeePass) est mis de côté et repris à l'étape 5.
+
+1. **Socle local** *(en grande partie fait)* : Spring Boot + Angular dans un seul build, Dockerfile, Flyway, `docker compose` (PostgreSQL + Mailpit), test de portabilité, lien magique. Reste : compte opérateur créé au démarrage (M4, T3 de l'amendement), pour ne plus créer son compte en SQL.
+2. **Domaine et CRUD** : Personne, Occasion (récurrence `ANNUELLE` | `UNIQUE`, D17), Occasion_Personne (avec `actif`, M2), Cible créée à la volée, Cadeau et sa machine à états (D14), vue « prochaines occasions », écrans Angular ; `utilisateur_id` et clés composites dès la première migration, test d'étanchéité complet (M2).
+3. **`SuggestionPort`, adaptateur Anthropic et adaptateur factice** : sortie structurée, contexte minimisé (D7) avec exclusions, journal des tokens, bouton « Générer ». L'adaptateur Anthropic (D15) est écrit et testé contre un faux serveur (WireMock) ; un **adaptateur factice** (idées fixes, sans réseau) est actif quand `ANTHROPIC_API_KEY` est absente, ce qui permet de tester toute la chaîne en local avant d'avoir une clé.
+4. **Job récap** : remplace l'endpoint « ping » ; pré-génération bornée (D8), idempotence et reprise (D4, D9), récap par utilisateur (M5, M6), mail court (D16), gabarit HTML. En local : déclenchement par `curl` ou par un service `cron` dans `docker compose` (le déclencheur reste externe, comme en production), et **date simulée** (variable `HORLOGE_FORCEE`, refusée au démarrage hors profil local) pour tester un dimanche ou un passage d'année sans attendre.
+5. **Déploiement Scaleway** : reprise de l'infra de `vibrant-knuth` (VPC, état chiffré, KeePass) sur le code de l'étape 4 ; cron quotidien réel ; JDK 25 et mesure du démarrage à froid (M8) ; clé Anthropic réelle ; domaine d'envoi (SPF, DKIM, DMARC) ; limite de 5 demandes de lien par email et par heure (T2 de l'amendement) avant toute exposition publique.
+   → **Minimum pour le 7 février 2027 : étapes 1 à 5.** **Point de contrôle le 24 janvier 2027** : si l'étape 5 n'a pas commencé, les fonctionnalités en cours sont gelées et le déploiement passe en priorité (il reste deux semaines pour ses surprises).
+6. **Peut glisser après le 7 février** : garde-fou anti-doublon (avertissement), banc d'évaluation (D6).
+7. **Étape C** : hors périmètre de ce plan (D1). Elle fera l'objet d'une conception dédiée une fois l'étape A en service.
+
+<details><summary>Ordre d'origine (D10, remplacé par D18)</summary>
+
+1. Squelette déployé de bout en bout sur Scaleway (conteneur + PostgreSQL managé + cron quotidien appelant un endpoint « ping »). 2. Domaine et CRUD. 3. `SuggestionPort`. 4. Job récap. Minimum pour le 7 février : étapes 1 à 4.
+</details>
 
 ## What I noticed about how you think
 
@@ -905,6 +913,16 @@ Actual answer: A) Récurrence unique (recommandé), réponse utilisateur D17 202
 Accepted scope: Occasion.recurrence ∈ {ANNUELLE, UNIQUE} ; une Occasion UNIQUE ne crée qu'une Cible, l'année de sa date de référence ; test : Occasion UNIQUE absente de la fenêtre l'année suivante.
 History: none
 
+### R18: Fonctionnalités d'abord en local, déploiement avant le 7 février (révise D10)
+Finding: demande utilisateur du 2026-12-23 : les trois branches d'implémentation (`vibrant-knuth`, `kind-lovelace`) ne contiennent que du squelette, de l'infrastructure et la connexion ; aucune fonctionnalité du produit. L'utilisateur veut tester le MVP en local et se concentrer sur les fonctionnalités.
+Plan baseline: D10, déploiement Scaleway en étape 1.
+Runtime evidence: le squelette (T1) et la connexion par lien magique tournent déjà en `docker compose` ; l'infra Scaleway (VPC, état chiffré) existe sur `vibrant-knuth` mais n'est pas fusionnée.
+Options: A) fonctionnalités en local d'abord, déploiement en étape 5, avant le 7 février, avec point de contrôle le 24 janvier ; B) garder D10 (finir le déploiement d'abord) ; C) local seulement, déploiement après le 7 février.
+State: approved
+Actual answer: A, réponse utilisateur D18 2026-12-23 : base `kind-lovelace` (lien magique conservé), déploiement Scaleway maintenu pour le 7 février, adaptateur Anthropic écrit dès l'étape 3 (clé créée plus tard ; adaptateur factice en attendant).
+Accepted scope: Next Steps réordonné (1 socle local, 2 domaine, 3 IA, 4 récap, 5 déploiement) ; adaptateur factice actif sans `ANTHROPIC_API_KEY` ; date simulée `HORLOGE_FORCEE` limitée au profil local ; service `cron` dans `docker compose` ; point de contrôle du 24 janvier 2027. Le risque que D10 traitait (surprises d'hébergement découvertes tard) est accepté et borné par ce point de contrôle et par l'infra déjà écrite sur `vibrant-knuth`.
+History: révise D10 (2026-12-19).
+
 Approval readiness: PASS — D1 (Reporter C), D2 (Un seul module), D3 (A, Arrangement réduit), D4 (R4, A), D5 (R5, remplacé par R8), D6 (R6, A), D7 (R7, A), D8 (R8, A), D9 (R9, A), D10 (R10, A), D11 (R11, A), D12 (R12, A), D13 (R13, A), D14 (R14, A), D15 (R15, A), D16 (R16, B), D17 (R17, A) ; toutes réponses utilisateur du 2026-12-19.
 
 ### Vérifications de réalité
@@ -1033,6 +1051,42 @@ _No new tasks from Performance review._
 ### Unresolved decisions
 
 Aucune.
+
+### Liste de tâches consolidée (D18, 2026-12-23)
+
+Cette liste fait foi pour l'ordre d'exécution. Elle reprend les tâches ci-dessus et celles de `suivi-cadeaux-multi-utilisateur.md` (préfixe « A- »). Tout se vérifie en local avec `docker compose up` jusqu'à l'étape 5.
+
+**Étape 1 — Socle local**
+- [x] T1 (partie locale) : build unique, Dockerfile, Flyway, compose PostgreSQL + Mailpit, test de portabilité *(branche `kind-lovelace`)*
+- [x] A-T1 : lien magique, jetons en base, page de confirmation POST *(branche `kind-lovelace`)*
+- [x] T2 (partie conservée par M3) et A-T4 : Spring Session JDBC 30 jours, CSRF cookie *(branche `kind-lovelace`)*
+- [ ] A-T3 : compte opérateur créé ou rapproché au démarrage (`OPERATEUR_EMAIL`, trois tests de démarrage)
+
+**Étape 2 — Domaine et CRUD**
+- [ ] L-1 : migrations Personne, Occasion, Occasion_Personne, Cible, Cadeau avec `utilisateur_id` et clés composites (M2)
+- [ ] T3 : machine à états Cadeau (D14) ; T3b : récurrence `UNIQUE` (D17) ; A-T11 : réactivation d'un lien au réajout
+- [ ] L-2 : API REST et écrans Angular (fiches, occasions, cadeaux d'une Cible, vue « prochaines occasions »), suppression en cascade applicative (M2)
+- [ ] A-T9 : test d'étanchéité complet (une route non couverte fait échouer le test)
+
+**Étape 3 — IA**
+- [ ] T4 : `SuggestionPort`, adaptateur SDK Anthropic (testé contre WireMock), contexte minimisé (D7), sortie structurée validée
+- [ ] L-3 : adaptateur factice actif quand `ANTHROPIC_API_KEY` est absente ; un message au démarrage indique lequel est actif. Verify : sans clé, « Générer » produit 3 idées `IA` en local
+- [ ] L-4 : bouton « Générer », Génération enregistrée seulement si réussie (A-T10), journal des tokens
+
+**Étape 4 — Récap**
+- [ ] T5 : job quotidien borné, idempotence, reprise, mail court (D16), par utilisateur (M5, M6), délai SMTP 30 s (A-T6)
+- [ ] L-5 : `HORLOGE_FORCEE` (date simulée) refusée hors profil local ; service `cron` dans compose. Verify : avec une date forcée un dimanche, le récap arrive dans Mailpit
+- [ ] L-6 : saisie des cadeaux de Noël 2026 en `OFFERT` et vérification que les idées générées les excluent (critère du 7 février, d'abord avec l'adaptateur factice pour la chaîne, puis avec la vraie clé)
+- [ ] C-T2, A-T8, C-T3 : pied de page opérateur (peut attendre l'étape 5 ou après, utile seulement à plusieurs)
+
+**Étape 5 — Déploiement Scaleway (avant le 7 février ; point de contrôle le 24 janvier)**
+- [ ] L-7 : rebaser l'infra de `vibrant-knuth` (VPC, état chiffré, KeePass) sur la branche principale
+- [ ] T1 (partie Scaleway) : conteneur, base managée, trigger CRON quotidien, premier récap reçu depuis Scaleway
+- [ ] L-8 : JDK 25 et mesure du démarrage à froid (M8)
+- [ ] A-T2 : limite de 5 demandes de lien par email et par heure, avant l'exposition publique
+- [ ] L-9 : clé Anthropic en secret du conteneur ; domaine d'envoi SPF/DKIM/DMARC (A-T7 pour le propriétaire)
+
+**Après le 7 février** : T6 (banc d'évaluation), garde-fou anti-doublon, puis étape 5 de l'amendement (M4 admin et C-T1, A-T5 quota 429, M7, M9, M11) avant l'invitation du 7 mars.
 
 ### Completion summary
 
