@@ -6,15 +6,18 @@ Conception : [`docs/designs/suivi-cadeaux.md`](../docs/designs/suivi-cadeaux.md)
 [`docs/designs/suivi-cadeaux-multi-utilisateur.md`](../docs/designs/suivi-cadeaux-multi-utilisateur.md)
 (décisions M1 à M12).
 
-État : **squelette déployable + T1 multi-utilisateur (connexion par lien magique)**.
-Spring Boot + Angular dans un seul build, image OCI, Flyway, environnement local
+État : **étape 2 livrée** (plan révisé D18, `docs/designs/suivi-cadeaux.md`, « Liste de tâches
+consolidée »). Spring Boot + Angular dans un seul build, image OCI, Flyway, environnement local
 (PostgreSQL + Mailpit), module OpenTofu Scaleway, CI GitHub Actions.
 
-- L'endpoint `/internal/jobs/weekly-digest` est encore factice : il envoie un mail « ping »
-  qui prouve la chaîne complète cron → conteneur → PostgreSQL → SMTP.
-- Modèle d'identité (M1) : tables `utilisateur` et `identite`, indépendantes du fournisseur
-  de connexion.
-- Connexion par lien magique (M3) : voir plus bas.
+- Connexion par lien magique (M3) ; compte opérateur créé au démarrage (M4).
+- Domaine : personnes, occasions (annuelles ou uniques), cibles (une occasion pour une personne
+  une année donnée), cadeaux et leurs statuts (Idée → À acheter → Prêt → Offert, ou Écarté ;
+  retour d'un cran possible). Historique de ce qui a déjà été offert à chaque personne.
+- Espaces étanches entre utilisateurs (M2) : toute ressource d'autrui répond 404, vérifié par
+  `EtancheiteTest`, qui échoue si une route `/api` n'est pas couverte.
+- L'endpoint `/internal/jobs/weekly-digest` est encore factice (mail « ping ») : le récap arrive
+  à l'étape 4, les suggestions IA à l'étape 3.
 
 ## Structure
 
@@ -79,9 +82,28 @@ En local : `docker compose up --build`, ouvrir http://localhost:8080, saisir `mo
 (ou la valeur de `OPERATEUR_EMAIL`) et lire le lien dans Mailpit (http://localhost:8025).
 Les autres comptes (M4, endpoints d'administration) restent à faire.
 
+## API du domaine (session requise, CSRF par cookie)
+
+| Route | Rôle |
+|---|---|
+| `GET /api/prochaines?jours=60` | cibles des N prochains jours (1 à 366), créées à la volée |
+| `GET/POST /api/personnes`, `GET/PUT/DELETE /api/personnes/{id}` | fiches |
+| `GET /api/personnes/{id}/suppression` | nombre de cadeaux qu'effacerait la suppression |
+| `GET /api/personnes/{id}/cibles` | toutes les cibles d'une personne |
+| `GET/POST /api/occasions`, `GET/PUT/DELETE /api/occasions/{id}` (+ `/suppression`) | occasions |
+| `POST /api/occasions/{id}/personnes`, `DELETE …/personnes/{personneId}` | rattacher, retirer (désactive si historique) |
+| `POST /api/cibles` | ouvrir une cible pour une année donnée (ex. saisir Noël 2026 après coup) |
+| `GET /api/cibles/{id}`, `PUT /api/cibles/{id}/budget` | détail (cadeaux, historique, engagés), budget de l'année |
+| `POST /api/cibles/{id}/cadeaux`, `PUT/DELETE /api/cadeaux/{id}`, `POST /api/cadeaux/{id}/statut` | cadeaux |
+
+Erreurs au format RFC 9457 (`detail` lisible) : 400 saisie invalide, 404 absent ou à autrui,
+409 transition de statut refusée.
+
 ## Développer
 
-Prérequis : JDK 21, Maven, Docker (pour Testcontainers et compose).
+Prérequis : JDK 21 ou plus (avec `javac`), Maven, Docker ou Podman (pour Testcontainers et compose).
+Avec Podman : `systemctl --user start podman.socket`, puis
+`export DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true`.
 
 ```bash
 mvn verify                       # build Angular + Java + tests (Testcontainers + GreenMail)
