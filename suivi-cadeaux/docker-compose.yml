@@ -5,7 +5,7 @@
 #   UI : http://localhost:8080   Mails reçus : http://localhost:8025
 services:
   db:
-    image: postgres:16-alpine
+    image: docker.io/library/postgres:16-alpine
     environment:
       POSTGRES_DB: cadeaux
       POSTGRES_USER: cadeaux
@@ -17,7 +17,7 @@ services:
       retries: 30
 
   mailpit:
-    image: axllent/mailpit:latest
+    image: docker.io/axllent/mailpit:latest
     ports: ["1025:1025", "8025:8025"]
 
   app:
