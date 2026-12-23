@@ -101,6 +101,8 @@ resource "scaleway_container" "app" {
     MAIL_FROM      = var.mail_from
     MAIL_TO        = var.mail_to
     APP_PUBLIC_URL = var.public_url
+    # Compte opérateur créé ou rapproché au démarrage (M4) : le propriétaire.
+    OPERATEUR_EMAIL = var.mail_to
   }
 
   secret_environment_variables = {

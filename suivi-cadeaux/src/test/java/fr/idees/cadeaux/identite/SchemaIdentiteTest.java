@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import fr.idees.cadeaux.SupportTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -30,6 +31,11 @@ class SchemaIdentiteTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @AfterEach
+    void viderLesComptes() {
+        SupportTest.viderComptes(jdbc);
+    }
 
     @BeforeEach
     void vider() {

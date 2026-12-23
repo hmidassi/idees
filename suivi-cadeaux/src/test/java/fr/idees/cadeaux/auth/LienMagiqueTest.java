@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -68,6 +69,11 @@ class LienMagiqueTest {
     HorlogeModifiable horloge;
 
     long idAlice;
+
+    @AfterEach
+    void viderLesComptes() {
+        SupportTest.viderComptes(jdbc);
+    }
 
     @BeforeEach
     void etatInitial() throws Exception {

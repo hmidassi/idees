@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import fr.idees.cadeaux.SupportTest;
 import java.net.ServerSocket;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,11 @@ class LienMagiqueSmtpEnPanneTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @AfterEach
+    void viderLesComptes() {
+        SupportTest.viderComptes(jdbc);
+    }
 
     @BeforeEach
     void etatInitial() {

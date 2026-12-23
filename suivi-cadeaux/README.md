@@ -44,11 +44,13 @@ Aucune n'est propre à un hébergeur.
 | `SMTP_AUTH`, `SMTP_STARTTLS` | non (`true`) | à mettre à `false` pour Mailpit |
 | `MAIL_FROM`, `MAIL_TO` | oui | expéditeur et destinataire |
 | `JOB_TOKEN` | oui (≥ 32 car.) | jeton attendu dans l'en-tête `X-Job-Token` du job |
+| `OPERATEUR_EMAIL` | oui | compte opérateur créé ou rapproché au démarrage (M4) |
+| `OPERATEUR_NOM` | non | nom affiché si le compte opérateur est créé |
 | `APP_PUBLIC_URL` | oui | URL publique (`https://hote`, sans barre finale) : base des liens magiques |
 | `SESSION_COOKIE_SECURE` | non (`true`) | `false` seulement pour un essai en http hors `localhost` |
 
-L'application refuse de démarrer si `JOB_TOKEN`, `APP_PUBLIC_URL`, `MAIL_FROM` ou `MAIL_TO`
-manque.
+L'application refuse de démarrer si `JOB_TOKEN`, `APP_PUBLIC_URL`, `OPERATEUR_EMAIL`,
+`MAIL_FROM` ou `MAIL_TO` manque.
 
 ## Connexion par lien magique (T1, M3)
 
@@ -68,17 +70,14 @@ Points qui comptent :
 - Tout `/api/**` exige une session, sauf `/api/info` et la demande de lien. `/internal/**` est
   exempté de CSRF et protégé par son jeton.
 
-**Créer un compte avant T3 et les endpoints d'administration (M4)** : il n'existe encore aucun
-moyen applicatif. En attendant, en SQL (l'email doit être en minuscules) :
+**Compte opérateur (M4)** : au démarrage, l'application crée ou rapproche le compte désigné
+par `OPERATEUR_EMAIL` (nom affiché : `OPERATEUR_NOM`, par défaut la partie avant `@`). Si un
+compte a cet email, il devient opérateur ; si la base n'a pas d'opérateur, il est créé ; si un
+autre opérateur existe déjà, le démarrage est refusé (faute de frappe probable).
 
-```sql
-insert into utilisateur (email, nom_affiche, operateur) values ('moi@exemple.fr', 'Moi', true);
-insert into identite (utilisateur_id, fournisseur, sujet)
-  select id, 'EMAIL', email from utilisateur where email = 'moi@exemple.fr';
-```
-
-En local : `docker compose exec db psql -U cadeaux cadeaux`, puis ouvrir http://localhost:8080,
-saisir l'email et lire le mail dans Mailpit (http://localhost:8025).
+En local : `docker compose up --build`, ouvrir http://localhost:8080, saisir `moi@localhost`
+(ou la valeur de `OPERATEUR_EMAIL`) et lire le lien dans Mailpit (http://localhost:8025).
+Les autres comptes (M4, endpoints d'administration) restent à faire.
 
 ## Développer
 
@@ -138,8 +137,8 @@ Déploiements suivants : `tofu apply -var image_tag=<sha>`.
   passer à un backend S3 (Object Storage Scaleway) si la CI doit déployer.
 - **Pas de limite de demandes de lien** (5 par email et par heure, tâche T2) ni de compteur de
   liens non envoyés (C-T3) : tant qu'ils manquent, ne pas ouvrir l'application à d'autres.
-- **Pas de création de compte par l'application** : compte opérateur au démarrage (T3) et
-  endpoints d'administration (M4) restent à faire ; voir « Créer un compte » ci-dessus.
+- **Pas de création de compte invité** : seul le compte opérateur est créé (au démarrage) ;
+  les endpoints d'administration (M4) restent à faire.
 - **JDK 21** : le plan fixe JDK 25 (C7) pour le cache AOT de la mesure de démarrage à froid
   (M8) ; non fait ici.
 - **Mail ping quotidien** : volontaire pendant T1 pour éprouver le cron ; T5 le remplace par

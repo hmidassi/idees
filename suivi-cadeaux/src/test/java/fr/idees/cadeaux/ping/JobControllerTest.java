@@ -39,6 +39,7 @@ class JobControllerTest {
         registry.add("app.public-url", () -> "https://cadeaux.exemple.test");
         registry.add("app.mail.from", () -> "app@exemple.test");
         registry.add("app.mail.to", () -> "moi@exemple.test");
+        registry.add("app.operateur.email", () -> fr.idees.cadeaux.SupportTest.EMAIL_OPERATEUR);
     }
 
     @LocalServerPort

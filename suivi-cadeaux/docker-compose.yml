@@ -36,6 +36,8 @@ services:
       SMTP_STARTTLS: "false"
       MAIL_FROM: suivi-cadeaux@localhost
       MAIL_TO: moi@localhost
+      # Compte opérateur créé au premier démarrage (M4) : se connecter avec cette adresse.
+      OPERATEUR_EMAIL: ${OPERATEUR_EMAIL:-moi@localhost}
       JOB_TOKEN: ${JOB_TOKEN:-jeton-local-uniquement-pas-pour-la-prod}
       # Base des liens magiques (jamais déduite de la requête). Cookie non Secure : http local.
       APP_PUBLIC_URL: http://localhost:8080

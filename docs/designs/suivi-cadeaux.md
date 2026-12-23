@@ -1060,7 +1060,7 @@ Cette liste fait foi pour l'ordre d'exécution. Elle reprend les tâches ci-dess
 - [x] T1 (partie locale) : build unique, Dockerfile, Flyway, compose PostgreSQL + Mailpit, test de portabilité *(branche `kind-lovelace`)*
 - [x] A-T1 : lien magique, jetons en base, page de confirmation POST *(branche `kind-lovelace`)*
 - [x] T2 (partie conservée par M3) et A-T4 : Spring Session JDBC 30 jours, CSRF cookie *(branche `kind-lovelace`)*
-- [ ] A-T3 : compte opérateur créé ou rapproché au démarrage (`OPERATEUR_EMAIL`, trois tests de démarrage)
+- [x] A-T3 : compte opérateur créé ou rapproché au démarrage (`OPERATEUR_EMAIL`, trois tests de démarrage)
 
 **Étape 2 — Domaine et CRUD**
 - [ ] L-1 : migrations Personne, Occasion, Occasion_Personne, Cible, Cadeau avec `utilisateur_id` et clés composites (M2)
