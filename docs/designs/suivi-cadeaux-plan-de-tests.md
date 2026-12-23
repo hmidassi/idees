@@ -110,6 +110,14 @@ Cadre de test proposé (pas encore de code) : JUnit 5 + Testcontainers PostgreSQ
 - Test de portabilité : `docker run` + PostgreSQL + Mailpit sans variable propre à un cloud.
   Value: protects=contrainte hors GAFAM; fails_when=une dépendance cloud entre dans le cœur; why_new=aucun; seam=none; no_claim=différences réelles entre hébergeurs
 
+### Exécution locale (D18, 2026-12-23)
+- Sans `ANTHROPIC_API_KEY`, l'adaptateur factice est actif : « Générer » crée 3 Cadeaux `IDÉE` source `IA` sans aucun appel réseau, et le démarrage journalise l'adaptateur choisi.
+  Value: protects=chaîne complète testable sans clé ni coût; fails_when=l'appli exige une clé pour démarrer ou appelle le réseau; why_new=D18; seam=none; no_claim=qualité des idées réelles
+- Avec une clé définie, l'adaptateur Anthropic est choisi (test de configuration, appel simulé par WireMock).
+  Value: protects=bascule par la seule configuration; fails_when=l'adaptateur factice reste actif en production; why_new=D18; seam=none; no_claim=réponse réelle de l'API
+- `HORLOGE_FORCEE` hors profil local → démarrage refusé ; dans le profil local, une date forcée un dimanche envoie le récap (Mailpit).
+  Value: protects=la date simulée n'atteint jamais la production; fails_when=un récap part à une date fausse en production; why_new=D18; seam=none; no_claim=fuseau de la plateforme
+
 ## Tests to Retire
 - « 6e tentative de login refusée pendant 15 min » (D11) : sans objet sans mot de passe, remplacé par la limite par email (M3, D3).
 

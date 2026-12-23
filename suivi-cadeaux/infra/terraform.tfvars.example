@@ -1,0 +1,10 @@
+# Copier en terraform.tfvars (gitignoré) et compléter.
+registry_namespace = "suivi-cadeaux-CHANGER" # unique dans la région
+image_tag          = "SHA_DU_COMMIT"
+public_url         = "https://cadeaux.mon-domaine.fr" # base des liens magiques
+
+smtp_host     = "smtp.tem.scw.cloud" # ou tout autre fournisseur SMTP
+smtp_user     = "CHANGER"
+smtp_password = "CHANGER"
+mail_from     = "cadeaux@mon-domaine.fr"
+mail_to       = "moi@exemple.fr"
