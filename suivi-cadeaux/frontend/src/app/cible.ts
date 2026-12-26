@@ -39,8 +39,11 @@ const ORDRE: Statut[] = ['IDEE', 'A_ACHETER', 'PRET', 'OFFERT', 'ECARTE'];
           <li [class]="'statut-' + k.statut">
             <span class="badge">{{ STATUTS[k.statut] }}</span>
             <span class="corps"
-              >{{ k.libelle }} <small>{{ euros(k.prix) }}{{ k.source === 'IA' ? ' · suggestion IA' : '' }}</small></span
-            >
+              >{{ k.libelle }} <small>{{ prixAffiche(k) }}{{ k.source === 'IA' ? ' · suggestion IA' : '' }}{{ k.categorie ? ' · ' + k.categorie : '' }}</small>
+              @if (k.justification && k.statut !== 'ECARTE') {
+                <small>{{ k.justification }}</small>
+              }
+            </span>
             <span class="actions">
               @for (s of etapes(k); track s.statut) {
                 <button type="button" class="petit" [class.retour]="s.retour" (click)="passer(k, s.statut)">
@@ -54,6 +57,24 @@ const ORDRE: Statut[] = ['IDEE', 'A_ACHETER', 'PRET', 'OFFERT', 'ECARTE'];
           <li class="vide">Aucun cadeau ni idée pour l'instant.</li>
         }
       </ul>
+
+      @if (d.resume.lienActif) {
+        <p>
+          <button type="button" (click)="generer()" [disabled]="generation() || d.quotaIa.restantes === 0">
+            {{ generation() ? 'Recherche en cours…' : 'Générer des idées' }}
+          </button>
+          <small class="aide" aria-live="polite">
+            @if (d.quotaIa.restantes === 0) {
+              Limite de {{ d.quotaIa.limite }} générations atteinte aujourd'hui, réessaie demain.
+            } @else if (generation()) {
+              Cela peut prendre jusqu'à une minute.
+            } @else {
+              3 idées selon la fiche, le budget et les cadeaux passés. Écarte celles qui ne vont pas : elles ne
+              reviendront pas. Encore {{ d.quotaIa.restantes }} aujourd'hui.
+            }
+          </small>
+        </p>
+      }
 
       <form class="carte-form ligne" (ngSubmit)="ajouter()">
         <label>Idée <input name="libelle" [(ngModel)]="libelle" placeholder="ex. livre de jardinage" /></label>
@@ -95,6 +116,8 @@ export class CibleDetail {
 
   protected readonly detail = signal<Detail | null>(null);
   protected readonly message = signal('');
+  /** Une génération est en cours : le bouton est bloqué, un double clic coûterait deux appels. */
+  protected readonly generation = signal(false);
   protected readonly STATUTS = STATUTS;
   protected readonly dateFr = dateFr;
   protected readonly euros = euros;
@@ -131,6 +154,31 @@ export class CibleDetail {
         this.charger(+this.id());
       },
       error: (e) => this.message.set(messageErreur(e)),
+    });
+  }
+
+  /** Prix saisi, sinon fourchette estimée par l'IA. */
+  protected prixAffiche(k: Cadeau): string {
+    return k.prix == null && k.prixMax != null ? `${euros(k.prixMin)} à ${euros(k.prixMax)}` : euros(k.prix);
+  }
+
+  protected generer(): void {
+    const id = +this.id();
+    this.message.set('');
+    this.generation.set(true);
+    this.api.suggerer(id).subscribe({
+      next: (d) => {
+        this.generation.set(false);
+        // L'utilisateur a pu ouvrir une autre cible pendant l'appel.
+        if (id === +this.id()) this.afficher(d);
+      },
+      error: (e) => {
+        this.generation.set(false);
+        if (id !== +this.id()) return;
+        this.message.set(messageErreur(e));
+        // Un échec consomme aussi le quota : relire l'état, sans effacer le message.
+        this.api.cible(id).subscribe((d) => this.afficher(d));
+      },
     });
   }
 

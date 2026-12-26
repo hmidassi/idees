@@ -81,4 +81,6 @@ jobs:
             ${{ env.REGISTRE }}:${{ github.sha }}
             ${{ env.REGISTRE }}:latest
       - if: env.SCW_SECRET_KEY == ''
+        # Sans checkout, le dossier suivi-cadeaux (défaut du workflow) n'existe pas.
+        working-directory: .
         run: echo "::notice::SCW_SECRET_KEY absent, image non publiée."

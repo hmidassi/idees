@@ -21,7 +21,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 /** Contexte commun des tests du domaine : deux comptes, horloge réglable, base vidée. */
-@SpringBootTest
+// Clé vide : jamais d'appel réel, même si ANTHROPIC_API_KEY est définie sur le poste. Une classe
+// peut la redéfinir par @DynamicPropertySource, qui est prioritaire.
+@SpringBootTest(properties = "app.ia.cle=")
 abstract class BaseDomaine {
 
     @TestConfiguration
@@ -76,6 +78,8 @@ abstract class BaseDomaine {
 
     static void viderDomaine(JdbcClient jdbc) {
         jdbc.sql("delete from cadeau").update();
+        jdbc.sql("delete from generation").update();
+        jdbc.sql("delete from compteur").update();
         jdbc.sql("delete from cible").update();
         jdbc.sql("delete from occasion_personne").update();
         jdbc.sql("delete from occasion").update();

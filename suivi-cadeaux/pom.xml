@@ -21,6 +21,8 @@
     <java.version>21</java.version>
     <node.version>v24.24.0</node.version>
     <frontend-maven-plugin.version>2.0.2</frontend-maven-plugin.version>
+    <anthropic.version>3.27.0</anthropic.version>
+    <wiremock.version>3.13.3</wiremock.version>
     <greenmail.version>2.1.18</greenmail.version>
     <!-- -Dskip.frontend : build Java seul (le front n'est alors pas embarqué). -->
     <skip.frontend>false</skip.frontend>
@@ -64,6 +66,12 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-session-jdbc</artifactId>
     </dependency>
+    <!-- SDK officiel d'Anthropic (D15), utilisé seulement derrière SuggestionPort. -->
+    <dependency>
+      <groupId>com.anthropic</groupId>
+      <artifactId>anthropic-java</artifactId>
+      <version>${anthropic.version}</version>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -89,6 +97,12 @@
       <groupId>com.icegreen</groupId>
       <artifactId>greenmail-junit5</artifactId>
       <version>${greenmail.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <version>${wiremock.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

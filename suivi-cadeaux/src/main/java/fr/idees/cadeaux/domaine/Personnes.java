@@ -95,6 +95,9 @@ public class Personnes {
         jdbc.sql("delete from cadeau where cible_id in (select id from cible where occasion_personne_id in (" + liens + "))")
                 .param("id", id)
                 .update();
+        jdbc.sql("delete from generation where cible_id in (select id from cible where occasion_personne_id in (" + liens + "))")
+                .param("id", id)
+                .update();
         jdbc.sql("delete from cible where occasion_personne_id in (" + liens + ")").param("id", id).update();
         jdbc.sql("delete from occasion_personne where personne_id = :id").param("id", id).update();
         jdbc.sql("delete from personne where id = :id and utilisateur_id = :u")

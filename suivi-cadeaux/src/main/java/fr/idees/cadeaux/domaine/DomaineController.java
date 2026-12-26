@@ -30,12 +30,15 @@ class DomaineController {
     private final Occasions occasions;
     private final Cibles cibles;
     private final Cadeaux cadeaux;
+    private final Suggestions suggestions;
 
-    DomaineController(Personnes personnes, Occasions occasions, Cibles cibles, Cadeaux cadeaux) {
+    DomaineController(
+            Personnes personnes, Occasions occasions, Cibles cibles, Cadeaux cadeaux, Suggestions suggestions) {
         this.personnes = personnes;
         this.occasions = occasions;
         this.cibles = cibles;
         this.cadeaux = cadeaux;
+        this.suggestions = suggestions;
     }
 
     // ---- Personnes
@@ -150,6 +153,12 @@ class DomaineController {
         long u = utilisateur(p);
         cibles.verifier(u, id);
         return cadeaux.ajouter(u, id, saisie);
+    }
+
+    /** Génère un lot d'idées par l'IA : 409 lien inactif, 429 quota du jour, 503 IA indisponible. */
+    @PostMapping("/cibles/{id}/suggestions")
+    Cibles.Detail suggerer(Principal p, @PathVariable long id) {
+        return suggestions.generer(utilisateur(p), id);
     }
 
     // ---- Cadeaux

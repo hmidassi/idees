@@ -34,7 +34,9 @@ public class Cibles {
     public record Detail(
             Resume resume, BigDecimal budgetSurcharge,
             List<Cadeaux.Cadeau> cadeaux, List<Cadeaux.CadeauAilleurs> historique,
-            List<Cadeaux.CadeauAilleurs> engages) {}
+            List<Cadeaux.CadeauAilleurs> engages,
+            /** Générations IA encore possibles aujourd'hui, pour l'état du bouton (M6). */
+            QuotaIa.Etat quotaIa) {}
 
     public record Ouverture(Long occasionId, Long personneId, Integer annee) {}
 
@@ -57,11 +59,13 @@ public class Cibles {
     private final JdbcClient jdbc;
     private final Calendrier calendrier;
     private final Cadeaux cadeaux;
+    private final QuotaIa quotaIa;
 
-    Cibles(JdbcClient jdbc, Calendrier calendrier, Cadeaux cadeaux) {
+    Cibles(JdbcClient jdbc, Calendrier calendrier, Cadeaux cadeaux, QuotaIa quotaIa) {
         this.jdbc = jdbc;
         this.calendrier = calendrier;
         this.cadeaux = cadeaux;
+        this.quotaIa = quotaIa;
     }
 
     /**
@@ -149,7 +153,8 @@ public class Cibles {
                 surcharge,
                 cadeaux.deLaCible(id),
                 cadeaux.ailleurs(resume.personneId(), id, List.of(StatutCadeau.OFFERT)),
-                cadeaux.ailleurs(resume.personneId(), id, List.of(StatutCadeau.A_ACHETER, StatutCadeau.PRET)));
+                cadeaux.ailleurs(resume.personneId(), id, List.of(StatutCadeau.A_ACHETER, StatutCadeau.PRET)),
+                quotaIa.etat(utilisateur));
     }
 
     /** Surcharge le budget pour cette année ; {@code null} revient au budget du lien. */

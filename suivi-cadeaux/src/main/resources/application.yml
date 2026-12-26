@@ -59,6 +59,13 @@ app:
   operateur:
     email: ${OPERATEUR_EMAIL:}
     nom: ${OPERATEUR_NOM:}
+  # Suggestions IA. Sans clé, un adaptateur factice répond sans réseau (D18).
+  ia:
+    cle: ${ANTHROPIC_API_KEY:}
+    modele: ${IA_MODELE:claude-opus-5-6}
+    url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
+    # Générations à la demande par utilisateur et par jour, Europe/Paris (M6).
+    limite-par-jour: ${IA_LIMITE_PAR_JOUR:10}
   mail:
     from: ${MAIL_FROM:}
     to: ${MAIL_TO:}

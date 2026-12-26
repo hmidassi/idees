@@ -15,3 +15,10 @@
 **Context:** `docs/designs/suivi-cadeaux-multi-utilisateur.md`, M1 et M4 ; remarque R3-19 ; revue d'ingénierie du 2026-12-20 (D7). Reprendre au début du laboratoire OIDC (M12).
 
 **Depends on / blocked by:** M12.
+
+### Création d'occasion : suggestions à discuter
+
+Notées le 2026-12-26, à rediscuter : ni spécifiées, ni décidées.
+
+- Proposer de rattacher une ou plusieurs personnes à une occasion dès l'étape de création (aujourd'hui, c'est une étape à part).
+- Bloquer la création d'une occasion tant qu'au moins une personne n'a pas été renseignée.
