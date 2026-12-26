@@ -69,6 +69,16 @@ Pas encore là : mail récapitulatif (l'endpoint du job envoie encore un mail
 - Une occasion personnalisée est décrite à l'IA comme « autre occasion » : son libellé n'est pas
   transmis (D7).
 
+### Clés Anthropic (choix du 26 décembre 2026)
+
+- **Essai local** : clé personnelle, limitée à un seul workspace, expiration courte (7 ou 30 jours).
+- **Production Scaleway (étape 5)** : clé de compte de service, limitée à un workspace dédié à
+  l'appli, rangée dans les secrets du conteneur.
+- Toujours un seul workspace : une clé à l'échelle de l'organisation exige l'en-tête
+  `anthropic-workspace-id`, que l'appli n'envoie pas (erreur 400). Éviter « Not linked » (ancien type).
+- Fédération d'identité (sans clé durable) non retenue : jetons OIDC côté Scaleway non vérifiés,
+  code à adapter.
+
 ### Points ouverts
 
 - Relire et fusionner #8.
