@@ -81,6 +81,7 @@ class EtancheiteTest extends BaseDomaine {
         cas.add(new Cas(HttpMethod.GET, "/api/cibles/{id}", "/api/cibles/" + cibleA, null, 404));
         cas.add(new Cas(HttpMethod.PUT, "/api/cibles/{id}/budget", "/api/cibles/" + cibleA + "/budget", "{\"budget\":1}", 404));
         cas.add(new Cas(HttpMethod.POST, "/api/cibles/{id}/cadeaux", "/api/cibles/" + cibleA + "/cadeaux", cadeau, 404));
+        cas.add(new Cas(HttpMethod.POST, "/api/cibles/{id}/suggestions", "/api/cibles/" + cibleA + "/suggestions", null, 404));
         cas.add(new Cas(HttpMethod.PUT, "/api/cadeaux/{id}", "/api/cadeaux/" + cadeauA, cadeau, 404));
         cas.add(new Cas(HttpMethod.POST, "/api/cadeaux/{id}/statut", "/api/cadeaux/" + cadeauA + "/statut", "{\"statut\":\"A_ACHETER\"}", 404));
         cas.add(new Cas(HttpMethod.DELETE, "/api/cadeaux/{id}", "/api/cadeaux/" + cadeauA, null, 404));

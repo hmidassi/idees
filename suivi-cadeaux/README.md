@@ -6,7 +6,7 @@ Conception : [`docs/designs/suivi-cadeaux.md`](../docs/designs/suivi-cadeaux.md)
 [`docs/designs/suivi-cadeaux-multi-utilisateur.md`](../docs/designs/suivi-cadeaux-multi-utilisateur.md)
 (décisions M1 à M12).
 
-État : **étape 2 livrée** (plan révisé D18, `docs/designs/suivi-cadeaux.md`, « Liste de tâches
+État : **étape 3 livrée** (plan révisé D18, `docs/designs/suivi-cadeaux.md`, « Liste de tâches
 consolidée »). Spring Boot + Angular dans un seul build, image OCI, Flyway, environnement local
 (PostgreSQL + Mailpit), module OpenTofu Scaleway, CI GitHub Actions.
 
@@ -17,7 +17,8 @@ consolidée »). Spring Boot + Angular dans un seul build, image OCI, Flyway, en
 - Espaces étanches entre utilisateurs (M2) : toute ressource d'autrui répond 404, vérifié par
   `EtancheiteTest`, qui échoue si une route `/api` n'est pas couverte.
 - L'endpoint `/internal/jobs/weekly-digest` est encore factice (mail « ping ») : le récap arrive
-  à l'étape 4, les suggestions IA à l'étape 3.
+  à l'étape 4.
+- Suggestions IA à la demande : bouton « Générer des idées » sur une cible (voir plus bas).
 
 ## Structure
 
@@ -51,6 +52,10 @@ Aucune n'est propre à un hébergeur.
 | `OPERATEUR_NOM` | non | nom affiché si le compte opérateur est créé |
 | `APP_PUBLIC_URL` | oui | URL publique (`https://hote`, sans barre finale) : base des liens magiques |
 | `SESSION_COOKIE_SECURE` | non (`true`) | `false` seulement pour un essai en http hors `localhost` |
+| `ANTHROPIC_API_KEY` | non | clé de l'API Claude ; absente, des idées d'exemple sont servies sans réseau |
+| `IA_MODELE` | non (`claude-opus-5-6`) | modèle utilisé pour les suggestions |
+| `IA_LIMITE_PAR_JOUR` | non (10) | générations à la demande par utilisateur et par jour |
+| `ANTHROPIC_BASE_URL` | non | autre adresse d'API (tests, passerelle) |
 
 L'application refuse de démarrer si `JOB_TOKEN`, `APP_PUBLIC_URL`, `OPERATEUR_EMAIL`,
 `MAIL_FROM` ou `MAIL_TO` manque.
@@ -95,9 +100,31 @@ Les autres comptes (M4, endpoints d'administration) restent à faire.
 | `POST /api/cibles` | ouvrir une cible pour une année donnée (ex. saisir Noël 2026 après coup) |
 | `GET /api/cibles/{id}`, `PUT /api/cibles/{id}/budget` | détail (cadeaux, historique, engagés), budget de l'année |
 | `POST /api/cibles/{id}/cadeaux`, `PUT/DELETE /api/cadeaux/{id}`, `POST /api/cadeaux/{id}/statut` | cadeaux |
+| `POST /api/cibles/{id}/suggestions` | générer 3 idées par l'IA (statut Idée, source IA) |
 
 Erreurs au format RFC 9457 (`detail` lisible) : 400 saisie invalide, 404 absent ou à autrui,
-409 transition de statut refusée.
+409 transition de statut refusée ou personne retirée de l'occasion, 429 quota IA du jour atteint,
+503 suggestions indisponibles.
+
+## Suggestions IA (étape 3)
+
+- **Port et adaptateurs** : le domaine ne connaît que `SuggestionPort`. `IaConfig` choisit
+  `SuggestionsAnthropic` (SDK Java officiel) si `ANTHROPIC_API_KEY` est définie, sinon
+  `SuggestionsFactices` ; le choix est journalisé au démarrage.
+- **Ce qui part chez Anthropic (D7)** : type d'occasion, tranche d'âge, budget, notes, libellés
+  des cadeaux offerts, prévus, proposés, et des 30 derniers écartés. Jamais le champ nom, ni
+  une date, ni le libellé de l'occasion. Les notes et libellés partent tels quels.
+- **Sortie structurée** : schéma JSON imposé, puis validation Java (3 idées, fourchette de prix
+  cohérente). Réponse invalide : un réessai, puis 503.
+- **Régénérer** ajoute 3 idées nouvelles ; celles déjà présentes sont conservées et exclues.
+- **Coût** : chaque lot réussi est journalisé dans `generation` (modèle, jetons). Le quota compte
+  toute demande, même en échec (table `compteur`, incrément atomique). Coût par utilisateur :
+
+  ```sql
+  select op.utilisateur_id, g.modele, count(*), sum(g.jetons_entree), sum(g.jetons_sortie)
+  from generation g join cible c on c.id = g.cible_id
+  join occasion_personne op on op.id = c.occasion_personne_id group by 1, 2;
+  ```
 
 ## Développer
 

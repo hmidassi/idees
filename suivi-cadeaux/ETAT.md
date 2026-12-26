@@ -1,6 +1,6 @@
 # État du projet et guide de test local
 
-Point au **23 décembre 2026 au soir**. Plan de référence : `docs/designs/suivi-cadeaux.md`,
+Point au **26 décembre 2026**. Plan de référence : `docs/designs/suivi-cadeaux.md`,
 section « Liste de tâches consolidée (D18) ».
 
 ## Où on en est
@@ -10,7 +10,8 @@ section « Liste de tâches consolidée (D18) ».
 | PR | Branche | État | Contenu |
 |---|---|---|---|
 | #6 | `claude/plan-local-first` | **fusionnée** | connexion par lien magique, plan révisé D18, compte opérateur au démarrage |
-| #7 | `claude/domaine-crud` | **ouverte, à relire** | étape 2 : domaine, API, écrans Angular, test d'étanchéité, compose sous Podman, ce fichier |
+| #7 | `claude/domaine-crud` | **fusionnée** | étape 2 : domaine, API, écrans Angular, test d'étanchéité, compose sous Podman, ce fichier |
+| à créer | `claude/suggestions-ia` | à relire | étape 3 : suggestions IA, quota, journal des jetons |
 | #4 | `claude/vibrant-knuth-cwzdk1` | ouverte, en attente | infra Scaleway (base en VPC, état OpenTofu chiffré, secrets KeePass) : à reprendre à l'étape 5, **ne pas fusionner telle quelle** (elle part d'une ancienne version du plan) |
 
 ### Étapes du plan (D18 : les fonctionnalités d'abord en local, le déploiement ensuite)
@@ -18,9 +19,9 @@ section « Liste de tâches consolidée (D18) ».
 | Étape | Contenu | État |
 |---|---|---|
 | 1. Socle local | build unique, compose PostgreSQL + Mailpit, lien magique, opérateur au démarrage | ✅ fait (#6) |
-| 2. Domaine et CRUD | personnes, occasions, cibles, cadeaux, écrans, étanchéité entre utilisateurs | ✅ fait (#7, à fusionner) |
-| 3. Suggestions IA | `SuggestionPort`, adaptateur Anthropic, adaptateur factice sans clé, bouton « Générer » | ⏭ prochaine |
-| 4. Récap | job quotidien, mail du dimanche, date simulée `HORLOGE_FORCEE`, cron dans compose | à faire |
+| 2. Domaine et CRUD | personnes, occasions, cibles, cadeaux, écrans, étanchéité entre utilisateurs | ✅ fait (#7) |
+| 3. Suggestions IA | `SuggestionPort`, adaptateur Anthropic, adaptateur factice sans clé, bouton « Générer » | ✅ codé (branche `claude/suggestions-ia`) ; reste l'essai avec une vraie clé |
+| 4. Récap | job quotidien, mail du dimanche, date simulée `HORLOGE_FORCEE`, cron dans compose | ⏭ prochaine |
 | 5. Déploiement Scaleway | infra de #4, cron réel, JDK 25, démarrage à froid, limite 5 liens/h, clé Anthropic, SPF/DKIM/DMARC | à faire, **avant le 7 février** |
 
 **Point de contrôle le 24 janvier 2027** : si l'étape 5 n'a pas commencé, on gèle les
@@ -31,7 +32,7 @@ fonctionnalités et on déploie.
 - **Connexion** par lien magique (aucun mot de passe). Le compte opérateur (`OPERATEUR_EMAIL`)
   est créé au premier démarrage.
 - **Personnes** : nom, tranche d'âge, budget habituel, notes libres (avec avertissement : elles
-  partiront vers l'IA à l'étape 3, sans le nom).
+  partent vers l'IA, sans le nom).
 - **Occasions** : anniversaire, Noël, Saint-Valentin ou personnalisée ; chaque année ou une seule
   fois (ex. crémaillère). On y rattache des personnes, avec un budget facultatif par personne.
 - **Prochaines occasions** : les échéances des 30 jours à un an, avec le nombre de jours restants,
@@ -39,10 +40,13 @@ fonctionnalités et on déploie.
 - **Cadeaux d'une occasion pour une personne et une année** (une « cible ») : ajout d'idées,
   statuts Idée → À acheter → Prêt → Offert (ou Écarté), un cran à la fois, retour possible ;
   budget de l'année ; ce qui a déjà été offert à cette personne et ce qui est prévu ailleurs.
+- **Suggestions IA** : « Générer des idées » ajoute 3 idées (prix estimé, justification) selon la
+  fiche, le budget et les cadeaux passés ; une idée écartée ne revient pas. 10 par jour et par
+  utilisateur. Sans clé Anthropic, des idées d'exemple sont servies.
 - **Saisie après coup** d'une année passée (ex. Noël 2026), depuis la fiche d'une personne.
 - **Espaces étanches** : un utilisateur ne voit jamais les données d'un autre (404).
 
-Pas encore là : suggestions IA, mail récapitulatif (l'endpoint du job envoie encore un mail
+Pas encore là : mail récapitulatif (l'endpoint du job envoie encore un mail
 « ping »), création de comptes invités (M4), page de confidentialité (M7).
 
 ### Décisions prises aujourd'hui
@@ -56,10 +60,22 @@ Pas encore là : suggestions IA, mail récapitulatif (l'endpoint du job envoie e
   au serverless.
 - Statuts stockés sans accents (`IDEE`, `A_ACHETER`, `PRET`, `OFFERT`, `ECARTE`).
 
+### Décisions de l'étape 3
+
+- **Lot de 3 idées** (R3-5) ; **régénérer** en ajoute 3 nouvelles sans toucher aux précédentes (R3-9).
+- Modèle par défaut `claude-opus-5-6`, effort `medium`, modifiable par `IA_MODELE`.
+- En cas de refus par un filtre de sécurité, l'API réessaie sur un autre modèle Claude
+  (`fallbacks`, fonction bêta) ; `generation.modele` note celui qui a répondu.
+- Une occasion personnalisée est décrite à l'IA comme « autre occasion » : son libellé n'est pas
+  transmis (D7).
+
 ### Points ouverts
 
-- Relire et fusionner #7.
-- Créer une clé Anthropic avant le test réel de l'étape 3 (l'adaptateur factice suffit d'ici là).
+- Relire et fusionner la PR de l'étape 3.
+- Créer une clé Anthropic et faire un essai réel : tout a été testé contre un faux serveur, pas
+  contre la vraie API. Vérifier au passage la conservation des données (D7) : `claude-opus-5-6`
+  impose 30 jours de rétention.
+- Banc d'évaluation des idées (D6, D13) : à faire une fois la clé créée.
 - Un compte désactivé n'est contrôlé que par `/api/moi`, pas par chaque requête : à faire avec M4,
   avant toute invitation.
 - Points des revues encore ouverts : `TODOS.md` (règle de changement d'email), remarques
@@ -112,6 +128,11 @@ Le premier build prend quelques minutes (Maven, npm, images).
    offert.
 8. **Supprimer** Mamie : la confirmation annonce le nombre de cadeaux effacés.
 
+9. Sur une échéance, **Générer des idées** : 3 idées d'exemple apparaissent. En écarter une,
+   régénérer : elle ne revient pas. Avec une vraie clé (dans le même terminal, sans l'écrire
+   dans un fichier) : `read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY`, puis
+   `podman-compose up --build`. Le journal de l'appli indique l'adaptateur actif.
+
 ### 4. Déclencher le job (encore un mail « ping »)
 
 ```bash
@@ -133,7 +154,7 @@ podman-compose up --build
 cd suivi-cadeaux
 systemctl --user start podman.socket          # une fois par session (Podman seulement)
 export DOCKER_HOST=unix:///run/user/$UID/podman/podman.sock TESTCONTAINERS_RYUK_DISABLED=true
-mvn verify                                     # front + 59 tests (PostgreSQL via Testcontainers)
+mvn verify                                     # front + 72 tests (PostgreSQL via Testcontainers)
 mvn -Dskip.frontend verify                     # plus rapide : Java seul
 ```
 
@@ -142,6 +163,8 @@ Tests à connaître :
   budgets, retrait et réactivation d'un lien, suppressions).
 - `domaine/EtancheiteTest` : un utilisateur ne peut rien lire ni modifier chez l'autre ; **échoue
   si une nouvelle route `/api` n'y est pas ajoutée**.
+- `domaine/SuggestionsTest` : adaptateur factice, quota ; `domaine/SuggestionsAnthropicTest` : vrai
+  SDK contre un faux serveur (contenu envoyé, réponses invalides, panne).
 - `domaine/StatutCadeauTest` : table complète des transitions de statut.
 
 ### 7. Test de portabilité (critère de succès du plan)
@@ -173,8 +196,8 @@ cd suivi-cadeaux/frontend && npm install && npm start    # http://localhost:4200
 | Démarrage refusé « OPERATEUR_EMAIL … ne correspond à aucun compte » | la base contient déjà un autre opérateur : corriger la variable ou `down -v` |
 | Port 8080 déjà pris | une autre instance tourne (`podman ps`, puis `podman stop …`) |
 
-## Reprendre demain
+## Reprendre
 
-1. Relire et fusionner **#7**.
-2. Demander l'**étape 3** (suggestions IA) : nouvelle branche depuis `main`, migration `V6`,
-   adaptateur factice par défaut.
+1. Relire et fusionner la PR de l'étape 3.
+2. Essai réel avec une clé Anthropic.
+3. Demander l'**étape 4** (récap) : nouvelle branche depuis `main`, migration `V7`.

@@ -70,6 +70,10 @@ export interface Cadeau {
   statut: Statut;
   suivants: Statut[];
   source: 'MOI' | 'IA';
+  justification: string | null;
+  categorie: string | null;
+  prixMin: number | null;
+  prixMax: number | null;
 }
 
 export interface CadeauAilleurs {
@@ -88,6 +92,7 @@ export interface Detail {
   cadeaux: Cadeau[];
   historique: CadeauAilleurs[];
   engages: CadeauAilleurs[];
+  quotaIa: { limite: number; restantes: number };
 }
 
 export type SaisiePersonne = Omit<Personne, 'id'>;
@@ -165,6 +170,9 @@ export class Api {
   }
   ajouterCadeau(cibleId: number, libelle: string, prix: number | null) {
     return this.http.post<Cadeau>(`/api/cibles/${cibleId}/cadeaux`, { libelle, prix });
+  }
+  suggerer(cibleId: number) {
+    return this.http.post<Detail>(`/api/cibles/${cibleId}/suggestions`, null);
   }
   modifierCadeau(id: number, libelle: string, prix: number | null) {
     return this.http.put<Cadeau>(`/api/cadeaux/${id}`, { libelle, prix });

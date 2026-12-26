@@ -21,7 +21,7 @@ import { Api, Occasion, Resume, SaisiePersonne, dateFr, euros, messageErreur, no
           >Notes (goûts, besoins, contraintes)
           <textarea name="notes" rows="4" [(ngModel)]="s.notes"></textarea>
           <small class="aide"
-            >Ces notes seront envoyées au fournisseur d'IA pour les suggestions (sans le nom). N'y mets
+            >Ces notes sont envoyées au fournisseur d'IA pour les suggestions (sans le nom). N'y mets
             pas de données sensibles (santé, adresse…).</small
           >
         </label>

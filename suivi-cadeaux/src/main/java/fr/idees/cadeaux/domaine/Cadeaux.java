@@ -20,7 +20,9 @@ public class Cadeaux {
 
     public record Cadeau(
             long id, long cibleId, String libelle, BigDecimal prix, StatutCadeau statut,
-            Set<StatutCadeau> suivants, Source source) {}
+            Set<StatutCadeau> suivants, Source source,
+            /** Renseignés pour une suggestion de l'IA, {@code null} sinon. */
+            String justification, String categorie, BigDecimal prixMin, BigDecimal prixMax) {}
 
     /** Cadeau d'une autre Cible de la même Personne : historique ou engagé (plan, modèle). */
     public record CadeauAilleurs(
@@ -31,7 +33,8 @@ public class Cadeaux {
 
     public record SaisieStatut(String statut) {}
 
-    private static final String COLONNES = "k.id, k.cible_id, k.libelle, k.prix, k.statut, k.source";
+    private static final String COLONNES = "k.id, k.cible_id, k.libelle, k.prix, k.statut, k.source,"
+            + " k.justification, k.categorie, k.prix_min, k.prix_max";
     private static final String PROPRIETE = " join cible c on c.id = k.cible_id"
             + " join occasion_personne op on op.id = c.occasion_personne_id"
             + " where k.id = :id and op.utilisateur_id = :u";
@@ -60,6 +63,35 @@ public class Cadeaux {
                 .query(Long.class)
                 .single();
         return trouver(utilisateur, id);
+    }
+
+    /** Enregistre une idée de l'IA (statut IDEE, source IA), rattachée à sa Génération. */
+    void ajouterSuggestion(long cibleId, long generationId, SuggestionPort.Idee idee) {
+        jdbc.sql("insert into cadeau (cible_id, libelle, source, generation_id, justification, categorie,"
+                        + " prix_min, prix_max) values (:c, :l, 'IA', :g, :j, :cat, :min, :max)")
+                .param("c", cibleId)
+                .param("l", idee.titre())
+                .param("g", generationId)
+                .param("j", idee.justification())
+                .param("cat", idee.categorie())
+                .param("min", idee.prixMin())
+                .param("max", idee.prixMax())
+                .update();
+    }
+
+    /**
+     * Libellés des cadeaux ÉCARTÉ de la Personne, toutes Cibles confondues, les plus récemment
+     * écartés d'abord ; bornés pour que le contexte envoyé à l'IA ne grossisse pas sans fin (D14).
+     */
+    List<String> ecartes(long personneId, int max) {
+        return jdbc.sql("select k.libelle from cadeau k join cible c on c.id = k.cible_id"
+                        + " join occasion_personne op on op.id = c.occasion_personne_id"
+                        + " where op.personne_id = :p and k.statut = 'ECARTE'"
+                        + " order by k.modifie_le desc, k.id desc limit :max")
+                .param("p", personneId)
+                .param("max", max)
+                .query(String.class)
+                .list();
     }
 
     public Cadeau modifier(long utilisateur, long id, Saisie saisie) {
@@ -136,6 +168,10 @@ public class Cadeaux {
                 rs.getBigDecimal("prix"),
                 statut,
                 statut.suivants(),
-                Source.valueOf(rs.getString("source")));
+                Source.valueOf(rs.getString("source")),
+                rs.getString("justification"),
+                rs.getString("categorie"),
+                rs.getBigDecimal("prix_min"),
+                rs.getBigDecimal("prix_max"));
     }
 }

@@ -39,6 +39,8 @@ services:
       # Compte opérateur créé au premier démarrage (M4) : se connecter avec cette adresse.
       OPERATEUR_EMAIL: ${OPERATEUR_EMAIL:-moi@localhost}
       JOB_TOKEN: ${JOB_TOKEN:-jeton-local-uniquement-pas-pour-la-prod}
+      # Suggestions IA : sans clé, idées d'exemple sans appel réseau (adaptateur factice).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Base des liens magiques (jamais déduite de la requête). Cookie non Secure : http local.
       APP_PUBLIC_URL: http://localhost:8080
       SESSION_COOKIE_SECURE: "false"
