@@ -1,4 +1,74 @@
-body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1rem; }
-app-root { display: block; max-width: 28rem; margin: 0 auto; }
-form { display: flex; flex-direction: column; gap: .5rem; }
-input, button { font: inherit; padding: .6rem; }
+:root {
+  --fond: #fbfaf7;
+  --texte: #1f2328;
+  --doux: #6b6f76;
+  --ligne: #e3e0d8;
+  --accent: #b4442f;
+  --carte: #ffffff;
+  --ok: #2f7a4b;
+  --attente: #a86b00;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #17181a;
+    --texte: #e8e6e1;
+    --doux: #a0a4aa;
+    --ligne: #34363a;
+    --accent: #e0765f;
+    --carte: #202226;
+    --ok: #6cc08b;
+    --attente: #e0b25a;
+  }
+}
+* { box-sizing: border-box; }
+body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; background: var(--fond); color: var(--texte); line-height: 1.45; }
+app-root { display: block; max-width: 46rem; margin: 0 auto; }
+a { color: var(--accent); }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--ligne); margin-bottom: 1rem; }
+header h1 { font-size: 1.3rem; margin: .5rem 0; }
+nav { display: flex; flex-wrap: wrap; gap: .9rem; align-items: baseline; }
+nav a { text-decoration: none; color: var(--doux); padding: .2rem 0; }
+nav a.actif { color: var(--texte); border-bottom: 2px solid var(--accent); }
+h2 { font-size: 1.2rem; }
+h3 { font-size: 1rem; margin-top: 1.5rem; }
+small, .aide { color: var(--doux); }
+small { display: block; font-size: .85rem; }
+.vide { color: var(--doux); font-style: italic; }
+input, select, textarea, button { font: inherit; padding: .5rem .6rem; border: 1px solid var(--ligne); border-radius: 6px; background: var(--carte); color: var(--texte); }
+button { cursor: pointer; background: var(--accent); color: #fff; border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.petit { padding: .2rem .5rem; font-size: .85rem; background: var(--carte); color: var(--texte); border-color: var(--ligne); }
+button.petit.retour { color: var(--doux); }
+button.danger { background: transparent; color: var(--accent); border-color: var(--accent); }
+button.lien { background: none; border: none; color: var(--doux); padding: 0; text-decoration: underline; }
+form.connexion, .carte-form { display: flex; flex-direction: column; gap: .6rem; }
+.carte-form { background: var(--carte); border: 1px solid var(--ligne); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+.carte-form h2, .carte-form h3 { margin: 0; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; }
+form.ligne { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: .6rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.entete { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.entete label { flex-direction: row; align-items: center; gap: .4rem; }
+.liste { list-style: none; padding: 0; margin: 0; }
+.liste li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .55rem 0; border-bottom: 1px solid var(--ligne); }
+.liste li small { display: inline; }
+.liste li button { margin-left: auto; }
+.liste li.inactif a { color: var(--doux); }
+a.carte { display: flex; align-items: center; gap: .8rem; padding: .7rem .8rem; margin-bottom: .5rem; background: var(--carte); border: 1px solid var(--ligne); border-radius: 8px; text-decoration: none; color: var(--texte); }
+a.carte .corps { flex: 1; min-width: 0; }
+.jours { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3.2rem; color: var(--doux); }
+.jours.urgent { color: var(--accent); }
+.badge { font-size: .75rem; padding: .1rem .45rem; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.a-preparer { color: var(--accent); }
+.engage { color: var(--attente); }
+.fait { color: var(--ok); }
+.cadeaux { list-style: none; padding: 0; }
+.cadeaux li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem 0; border-bottom: 1px solid var(--ligne); }
+.cadeaux li .corps { flex: 1; min-width: 10rem; }
+.cadeaux .statut-OFFERT .badge { color: var(--ok); }
+.cadeaux .statut-A_ACHETER .badge, .cadeaux .statut-PRET .badge { color: var(--attente); }
+.cadeaux .statut-ECARTE { opacity: .6; }
+.cadeaux .statut-ECARTE .corps { text-decoration: line-through; }
+.colonnes { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 1.5rem; }
+textarea { resize: vertical; }

@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 interface Moi {
   id: number;
@@ -15,16 +16,28 @@ type Etat = 'chargement' | 'anonyme' | 'connecte';
 // l'API (/login/ott), qui renvoie ici une fois la session ouverte.
 @Component({
   selector: 'app-root',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
-    <h1>Suivi cadeaux</h1>
+    <header>
+      <h1>Suivi cadeaux</h1>
+      @if (etat() === 'connecte') {
+        <nav>
+          <a routerLink="/" routerLinkActive="actif" [routerLinkActiveOptions]="{ exact: true }">Prochaines</a>
+          <a routerLink="/personnes" routerLinkActive="actif">Personnes</a>
+          <a routerLink="/occasions" routerLinkActive="actif">Occasions</a>
+          <button type="button" class="lien" (click)="deconnecter()" [title]="moi()?.email ?? ''">
+            Se déconnecter
+          </button>
+        </nav>
+      }
+    </header>
 
     @switch (etat()) {
       @case ('chargement') {
         <p>Chargement…</p>
       }
       @case ('connecte') {
-        <p>Bonjour {{ moi()?.nomAffiche }}.</p>
-        <button type="button" (click)="deconnecter()">Se déconnecter</button>
+        <main><router-outlet /></main>
       }
       @case ('anonyme') {
         @if (lienInvalide) {
@@ -33,7 +46,7 @@ type Etat = 'chargement' | 'anonyme' | 'connecte';
             nouveau ci-dessous.
           </p>
         }
-        <form (submit)="demander($event)">
+        <form class="connexion" (submit)="demander($event)">
           <label for="email">Ton adresse email</label>
           <input
             id="email"

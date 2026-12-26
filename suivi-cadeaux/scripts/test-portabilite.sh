@@ -4,15 +4,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Docker Compose si présent, sinon podman-compose (même fichier docker-compose.yml).
+if docker compose version >/dev/null 2>&1; then
+  COMPOSE=(docker compose)
+elif command -v podman-compose >/dev/null 2>&1; then
+  COMPOSE=(podman-compose)
+else
+  echo "ÉCHEC : ni « docker compose » ni « podman-compose » n'est installé" >&2
+  exit 1
+fi
+echo "Moteur : ${COMPOSE[*]}"
+
 JETON="jeton-local-uniquement-pas-pour-la-prod"
 export JOB_TOKEN="$JETON"
 
 nettoyer() {
-  if [[ "${GARDER:-0}" != "1" ]]; then docker compose down -v >/dev/null 2>&1 || true; fi
+  if [[ "${GARDER:-0}" != "1" ]]; then "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true; fi
 }
 trap nettoyer EXIT
 
-docker compose up --build -d
+"${COMPOSE[@]}" up --build -d
 
 echo "Attente du démarrage de l'application…"
 for _ in $(seq 1 90); do
@@ -20,14 +31,14 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 curl -fs http://localhost:8080/actuator/health/readiness >/dev/null \
-  || { docker compose logs app; echo "ÉCHEC : l'application n'a pas démarré"; exit 1; }
+  || { "${COMPOSE[@]}" logs app; echo "ÉCHEC : l'application n'a pas démarré"; exit 1; }
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/internal/jobs/weekly-digest)
 [[ "$code" == "401" ]] || { echo "ÉCHEC : sans jeton, attendu 401, reçu $code"; exit 1; }
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Job-Token: $JETON" \
   http://localhost:8080/internal/jobs/weekly-digest)
-[[ "$code" == "200" ]] || { docker compose logs app; echo "ÉCHEC : attendu 200, reçu $code"; exit 1; }
+[[ "$code" == "200" ]] || { "${COMPOSE[@]}" logs app; echo "ÉCHEC : attendu 200, reçu $code"; exit 1; }
 
 curl -fs http://localhost:8080/ | grep -q "<app-root>" \
   || { echo "ÉCHEC : le front Angular n'est pas servi"; exit 1; }
@@ -44,7 +55,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -H "X-XSRF-TOKEN: $xsrf"
   -H 'Content-Type: application/json' -d '{"email":"inconnu@exemple.test"}' \
   http://localhost:8080/api/auth/lien-magique)
 rm -f "$jar"
-[[ "$code" == "202" ]] || { docker compose logs app; echo "ÉCHEC : demande de lien, attendu 202, reçu $code"; exit 1; }
+[[ "$code" == "202" ]] || { "${COMPOSE[@]}" logs app; echo "ÉCHEC : demande de lien, attendu 202, reçu $code"; exit 1; }
 
 total=$(curl -fs "http://localhost:8025/api/v1/search?query=subject:ping" \
   | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["messages"]))')

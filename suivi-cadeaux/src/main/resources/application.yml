@@ -16,6 +16,10 @@ server:
 spring:
   application:
     name: suivi-cadeaux
+  # Erreurs au format RFC 9457 : le message d'un refus (400, 409) arrive au front dans « detail ».
+  mvc:
+    problemdetails:
+      enabled: true
   threads:
     virtual:
       enabled: true

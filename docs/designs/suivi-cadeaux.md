@@ -1062,11 +1062,11 @@ Cette liste fait foi pour l'ordre d'exécution. Elle reprend les tâches ci-dess
 - [x] T2 (partie conservée par M3) et A-T4 : Spring Session JDBC 30 jours, CSRF cookie *(branche `kind-lovelace`)*
 - [x] A-T3 : compte opérateur créé ou rapproché au démarrage (`OPERATEUR_EMAIL`, trois tests de démarrage)
 
-**Étape 2 — Domaine et CRUD**
-- [ ] L-1 : migrations Personne, Occasion, Occasion_Personne, Cible, Cadeau avec `utilisateur_id` et clés composites (M2)
-- [ ] T3 : machine à états Cadeau (D14) ; T3b : récurrence `UNIQUE` (D17) ; A-T11 : réactivation d'un lien au réajout
-- [ ] L-2 : API REST et écrans Angular (fiches, occasions, cadeaux d'une Cible, vue « prochaines occasions »), suppression en cascade applicative (M2)
-- [ ] A-T9 : test d'étanchéité complet (une route non couverte fait échouer le test)
+**Étape 2 — Domaine et CRUD** *(livrée le 2026-12-23 ; R3-12 tranché : 29 février → 28 février hors année bissextile)*
+- [x] L-1 : migrations Personne, Occasion, Occasion_Personne, Cible, Cadeau avec `utilisateur_id` et clés composites (M2)
+- [x] T3 : machine à états Cadeau (D14) ; T3b : récurrence `UNIQUE` (D17) ; A-T11 : réactivation d'un lien au réajout
+- [x] L-2 : API REST et écrans Angular (fiches, occasions, cadeaux d'une Cible, vue « prochaines occasions »), suppression en cascade applicative (M2)
+- [x] A-T9 : test d'étanchéité complet (une route non couverte fait échouer le test)
 
 **Étape 3 — IA**
 - [ ] T4 : `SuggestionPort`, adaptateur SDK Anthropic (testé contre WireMock), contexte minimisé (D7), sortie structurée validée

@@ -2,7 +2,7 @@
 # Image OCI portable : aucune dépendance à un hébergeur, configuration 100 % par variables
 # d'environnement, écoute sur $PORT (8080 par défaut).
 
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM docker.io/library/maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml .
 COPY frontend/package.json frontend/package-lock.json frontend/
@@ -12,7 +12,7 @@ COPY src src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests \
  && java -Djarmode=tools -jar target/suivi-cadeaux.jar extract --layers --launcher --destination /extrait
 
-FROM eclipse-temurin:21-jre
+FROM docker.io/library/eclipse-temurin:21-jre
 RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /app
 COPY --from=build /extrait/dependencies/ ./
