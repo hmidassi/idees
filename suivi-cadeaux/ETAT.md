@@ -11,7 +11,7 @@ section « Liste de tâches consolidée (D18) ».
 |---|---|---|---|
 | #6 | `claude/plan-local-first` | **fusionnée** | connexion par lien magique, plan révisé D18, compte opérateur au démarrage |
 | #7 | `claude/domaine-crud` | **fusionnée** | étape 2 : domaine, API, écrans Angular, test d'étanchéité, compose sous Podman, ce fichier |
-| à créer | `claude/suggestions-ia` | à relire | étape 3 : suggestions IA, quota, journal des jetons |
+| #8 | `claude/suggestions-ia` | **ouverte, à relire** | étape 3 : suggestions IA, quota, journal des jetons |
 | #4 | `claude/vibrant-knuth-cwzdk1` | ouverte, en attente | infra Scaleway (base en VPC, état OpenTofu chiffré, secrets KeePass) : à reprendre à l'étape 5, **ne pas fusionner telle quelle** (elle part d'une ancienne version du plan) |
 
 ### Étapes du plan (D18 : les fonctionnalités d'abord en local, le déploiement ensuite)
@@ -20,7 +20,7 @@ section « Liste de tâches consolidée (D18) ».
 |---|---|---|
 | 1. Socle local | build unique, compose PostgreSQL + Mailpit, lien magique, opérateur au démarrage | ✅ fait (#6) |
 | 2. Domaine et CRUD | personnes, occasions, cibles, cadeaux, écrans, étanchéité entre utilisateurs | ✅ fait (#7) |
-| 3. Suggestions IA | `SuggestionPort`, adaptateur Anthropic, adaptateur factice sans clé, bouton « Générer » | ✅ codé (branche `claude/suggestions-ia`) ; reste l'essai avec une vraie clé |
+| 3. Suggestions IA | `SuggestionPort`, adaptateur Anthropic, adaptateur factice sans clé, bouton « Générer » | ✅ codé (#8) ; reste l'essai avec une vraie clé |
 | 4. Récap | job quotidien, mail du dimanche, date simulée `HORLOGE_FORCEE`, cron dans compose | ⏭ prochaine |
 | 5. Déploiement Scaleway | infra de #4, cron réel, JDK 25, démarrage à froid, limite 5 liens/h, clé Anthropic, SPF/DKIM/DMARC | à faire, **avant le 7 février** |
 
@@ -71,7 +71,7 @@ Pas encore là : mail récapitulatif (l'endpoint du job envoie encore un mail
 
 ### Points ouverts
 
-- Relire et fusionner la PR de l'étape 3.
+- Relire et fusionner #8.
 - Créer une clé Anthropic et faire un essai réel : tout a été testé contre un faux serveur, pas
   contre la vraie API. Vérifier au passage la conservation des données (D7) : `claude-opus-5-6`
   impose 30 jours de rétention.
@@ -198,6 +198,6 @@ cd suivi-cadeaux/frontend && npm install && npm start    # http://localhost:4200
 
 ## Reprendre
 
-1. Relire et fusionner la PR de l'étape 3.
+1. Relire et fusionner #8.
 2. Essai réel avec une clé Anthropic.
 3. Demander l'**étape 4** (récap) : nouvelle branche depuis `main`, migration `V7`.
